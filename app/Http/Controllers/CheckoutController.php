@@ -3,13 +3,19 @@
 namespace App\Http\Controllers;
 
 use App\Models\Category;
+use App\Models\OrderPayment;
 use App\Models\ProductVariant;
 use App\Models\PromoCode;
 use App\Services\BonusService;
 use App\Services\CartService;
+use App\Services\ExchangeRateService;
+use App\Services\FlowPayClient;
+use App\Services\FlowPaySettingsService;
 use App\Services\OrderExcelService;
 use App\Services\TelegramService;
+use App\Support\CheckoutSubmission;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class CheckoutController extends Controller
 {
@@ -18,21 +24,7 @@ class CheckoutController extends Controller
      */
     public function index(CartService $cartService,  BonusService $bonusService)
     {
-        $cart = $cartService->get();
-
-        $selectedIds = session('cart_selected');
-
-        if (is_array($selectedIds)) {
-            $cart = array_filter(
-                $cart,
-                fn ($item, $variantId) => in_array(
-                    (int) $variantId,
-                    array_map('intval', $selectedIds),
-                    true
-                ),
-                ARRAY_FILTER_USE_BOTH
-            );
-        }
+        $cart = $this->resolveCheckoutCart($cartService);
 
         if (empty($cart)) {
             return redirect()->route('cart.index');
@@ -86,7 +78,7 @@ class CheckoutController extends Controller
 
                 'total' => $itemTotal,
 
-                'image' => $variant->product->image,
+                'image' => $variant->product->mainImagePath(),
 
                 'brand_id' => $variant->product->brand_id,
             ];
@@ -166,30 +158,28 @@ class CheckoutController extends Controller
     /**
      * Сохранение заказа.
      */
-    public function store(Request $request, CartService $cartService, OrderExcelService $orderExcelService, TelegramService $telegramService) {
+    public function store(
+        Request $request,
+        CartService $cartService,
+        OrderExcelService $orderExcelService,
+        TelegramService $telegramService,
+        FlowPayClient $flowPayClient,
+        FlowPaySettingsService $flowPaySettings,
+        ExchangeRateService $exchangeRateService,
+    ) {
         /*
         |--------------------------------------------------------------------------
-        | Проверяем данные клиента
+        | Проверяем данные клиента, доставку и поля
         |--------------------------------------------------------------------------
         */
 
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+        $submission = CheckoutSubmission::validate($request->all());
 
-            'phone' => ['required', 'string', 'max:30'],
-
-            'email' => ['required', 'email', 'max:255'],
-
-            'city' => ['required', 'string', 'max:255'],
-
-            'address' => ['required', 'string', 'max:500'],
-
-            'comment' => ['nullable', 'string', 'max:1000'],
-
-            'payment_method' => ['required', 'string', 'max:100'],
-
-            'promo_code' => ['nullable', 'string', 'max:100'],
-        ]);
+        $validated = $submission['validated'];
+        $deliveryMethod = $submission['delivery'];
+        $paymentMethod = $submission['payment'];
+        $fieldValues = $submission['fields'];
+        $city = $submission['city'];
 
         /*
         |--------------------------------------------------------------------------
@@ -197,21 +187,7 @@ class CheckoutController extends Controller
         |--------------------------------------------------------------------------
         */
 
-        $cart = $cartService->get();
-
-        $selectedIds = session('cart_selected');
-
-        if (is_array($selectedIds)) {
-            $cart = array_filter(
-                $cart,
-                fn ($item, $variantId) => in_array(
-                    (int) $variantId,
-                    array_map('intval', $selectedIds),
-                    true
-                ),
-                ARRAY_FILTER_USE_BOTH
-            );
-        }
+        $cart = $this->resolveCheckoutCart($cartService);
 
         if (empty($cart)) {
             return redirect()->route('cart.index');
@@ -290,7 +266,7 @@ class CheckoutController extends Controller
 
                 'total' => $itemTotal,
 
-                'image' => $variant->product->image,
+                'image' => $variant->product->mainImagePath(),
 
                 'brand_id' => $variant->product->brand_id,
             ];
@@ -362,7 +338,7 @@ class CheckoutController extends Controller
         |--------------------------------------------------------------------------
         */
 
-        $orderNumber = 'ORD-' . now()->format('Ymd-His') . '-' . random_int(100, 999);
+        $orderNumber = $this->generateUniqueOrderNumber();
 
         /*
         |--------------------------------------------------------------------------
@@ -384,17 +360,29 @@ class CheckoutController extends Controller
 
             'name' => $validated['name'],
 
-            'phone' => $validated['phone'],
+            'phone' => CheckoutSubmission::resolvePhone($fieldValues),
 
-            'email' => $validated['email'],
+            'email' => CheckoutSubmission::resolveEmail($fieldValues),
 
-            'city' => $validated['city'],
+            'city' => $city,
 
-            'address' => $validated['address'],
+            'address' => CheckoutSubmission::resolveAddress($fieldValues),
 
-            'comment' => $validated['comment'] ?? '',
+            'comment' => CheckoutSubmission::resolveComment($fieldValues),
 
-            'payment_method' => $validated['payment_method'],
+            'payment_method' => $paymentMethod->name,
+
+            'delivery_method' => $deliveryMethod->name,
+
+            'delivery_slug' => $deliveryMethod->slug,
+
+            'payment_slug' => $paymentMethod->slug,
+
+            'city_scope' => $validated['city_scope'],
+
+            'fields' => $fieldValues,
+
+            'extra_fields' => CheckoutSubmission::extraFieldRows($deliveryMethod->fields, $fieldValues),
 
             'promo_code' => (
                 !empty($validated['promo_code'])
@@ -430,7 +418,25 @@ class CheckoutController extends Controller
 
         $orderExcelService->save($orderData);
 
+        $paymentAccessToken = null;
+        $flowPayHostedUrl = null;
+        $flowPayFailedMessage = null;
 
+        if ($paymentMethod->slug === OrderPayment::METHOD_CARD_SBP) {
+            try {
+                $createdPayment = OrderPayment::createForOrder(
+                    $orderNumber,
+                    (float) $total,
+                    $paymentMethod
+                );
+                $paymentAccessToken = $createdPayment['token'];
+            } catch (\Throwable $e) {
+                Log::error('Order payment record create failed', [
+                    'order' => $orderNumber,
+                    'message' => $e->getMessage(),
+                ]);
+            }
+        }
 
         /*
         |--------------------------------------------------------------------------
@@ -451,17 +457,30 @@ class CheckoutController extends Controller
             $telegramMessage .= "👤 Клиент:\n";
             $telegramMessage .= $orderData['name'] . "\n\n";
 
-            $telegramMessage .= "📞 Телефон:\n";
-            $telegramMessage .= $orderData['phone'] . "\n\n";
+            $telegramMessage .= "🚚 Доставка:\n";
+            $telegramMessage .= $orderData['delivery_method'] . "\n\n";
 
-            $telegramMessage .= "📧 Email:\n";
-            $telegramMessage .= $orderData['email'] . "\n\n";
+            if (!empty($orderData['phone'])) {
+                $telegramMessage .= "📞 Телефон:\n";
+                $telegramMessage .= $orderData['phone'] . "\n\n";
+            }
+
+            if (!empty($orderData['email'])) {
+                $telegramMessage .= "📧 Email:\n";
+                $telegramMessage .= $orderData['email'] . "\n\n";
+            }
 
             $telegramMessage .= "📍 Город:\n";
             $telegramMessage .= $orderData['city'] . "\n\n";
 
-            $telegramMessage .= "🏠 Адрес:\n";
-            $telegramMessage .= $orderData['address'] . "\n\n";
+            if (!empty($orderData['address'])) {
+                $telegramMessage .= "🏠 Адрес:\n";
+                $telegramMessage .= $orderData['address'] . "\n\n";
+            }
+
+            foreach ($orderData['extra_fields'] as [$label, $value]) {
+                $telegramMessage .= "{$label}:\n{$value}\n\n";
+            }
 
             if (!empty($orderData['comment'])) {
                 $telegramMessage .= "💬 Комментарий:\n";
@@ -560,10 +579,10 @@ class CheckoutController extends Controller
             $telegramResult = $telegramService->sendMessage($telegramMessage);
 
             if ($telegramResult['status'] !== 200) {
-                \Log::error('Telegram order message failed', [
-                    'order' => $orderData['number'],
-                    'response' => $telegramResult,
-                ]);
+            Log::error('Telegram order message failed', [
+                'order' => $orderData['number'],
+                'response' => $telegramResult,
+            ]);
             }
 
 
@@ -592,7 +611,7 @@ class CheckoutController extends Controller
                 );
 
                 if ($telegramFileResult['status'] !== 200) {
-                    \Log::error('Telegram order file failed', [
+                    Log::error('Telegram order file failed', [
                         'order' => $orderData['number'],
                         'file' => $excelPath,
                         'response' => $telegramFileResult,
@@ -608,11 +627,69 @@ class CheckoutController extends Controller
             |--------------------------------------------------------------------------
             */
 
-            \Log::error('Telegram order notification exception', [
+            Log::error('Telegram order notification exception', [
                 'order' => $orderData['number'],
                 'message' => $e->getMessage(),
             ]);
         }
+
+        if ($paymentMethod->slug === OrderPayment::METHOD_CRYPTO_FLOWPAY) {
+            try {
+                if (! $flowPayClient->isConfigured()) {
+                    throw new \RuntimeException($flowPaySettings->unavailableReason());
+                }
+
+                $fx = $exchangeRateService->rubToUsd((float) $total);
+
+                if ($fx['usd'] <= 0) {
+                    throw new \RuntimeException('Converted USD amount is invalid.');
+                }
+
+                $charge = $flowPayClient->createHostedCharge(
+                    amount: $fx['usd'],
+                    currency: $flowPaySettings->chargeCurrency(),
+                    orderId: $orderNumber,
+                    metadata: [
+                        'amount_rub' => (float) $total,
+                        'fx_rate' => $fx['rate'],
+                        'fx_source' => $fx['source'],
+                    ],
+                );
+
+                try {
+                    OrderPayment::createFlowPayPending(
+                        orderNumber: $orderNumber,
+                        amountRub: (float) $total,
+                        method: $paymentMethod,
+                        fx: $fx,
+                        charge: $charge,
+                    );
+                } catch (\Throwable $e) {
+                    Log::error('FlowPay charge created but local payment save failed', [
+                        'order' => $orderNumber,
+                        'charge_id' => $charge['id'] ?? null,
+                        'hosted_url' => $charge['hosted_url'] ?? null,
+                        'message' => $e->getMessage(),
+                    ]);
+
+                    throw new \RuntimeException('Не удалось сохранить платёж FlowPay локально.', 0, $e);
+                }
+
+                $flowPayHostedUrl = (string) $charge['hosted_url'];
+            } catch (\Throwable $e) {
+                Log::error('FlowPay checkout payment failed', [
+                    'order' => $orderNumber,
+                    'message' => $e->getMessage(),
+                ]);
+
+                $reason = $e->getMessage();
+                $flowPayFailedMessage = (str_contains($reason, 'FlowPay')
+                        ? $reason
+                        : 'Не удалось создать криптоплатёж FlowPay.')
+                    .' Заказ сохранён под номером '.$orderNumber.'.';
+            }
+        }
+
         if ($promoCode) {
             $promoCode->update([
                 'status' => 'used',
@@ -630,7 +707,24 @@ class CheckoutController extends Controller
 
         $cartService->clear();
 
+        if (is_string($paymentAccessToken) && $paymentAccessToken !== '') {
+            return redirect()->route('order.payment', [
+                'orderNumber' => $orderNumber,
+                'token' => $paymentAccessToken,
+            ]);
+        }
 
+        if (is_string($flowPayHostedUrl) && $flowPayHostedUrl !== '') {
+            return redirect()->away($flowPayHostedUrl);
+        }
+
+        if (is_string($flowPayFailedMessage) && $flowPayFailedMessage !== '') {
+            return response()->view('order.payment-unavailable', [
+                'orderNumber' => $orderNumber,
+                'message' => $flowPayFailedMessage,
+                'categories' => Category::orderBy('name')->get(),
+            ]);
+        }
 
         /*
         |--------------------------------------------------------------------------
@@ -648,6 +742,45 @@ class CheckoutController extends Controller
         */
 
         return redirect()->route('order.success');
+    }
+
+    private function generateUniqueOrderNumber(): string
+    {
+        do {
+            $orderNumber = 'ORD-'.now()->format('Ymd-His').'-'.random_int(100, 999);
+        } while (OrderPayment::query()->where('order_number', $orderNumber)->exists());
+
+        return $orderNumber;
+    }
+
+    /**
+     * @return array<int|string, array<string, mixed>>
+     */
+    private function resolveCheckoutCart(CartService $cartService): array
+    {
+        $cart = $cartService->get();
+        $selectedIds = session('cart_selected');
+
+        if (! is_array($selectedIds) || $selectedIds === []) {
+            return $cart;
+        }
+
+        $selectedIds = array_map('intval', $selectedIds);
+
+        $filtered = array_filter(
+            $cart,
+            fn ($item, $variantId) => in_array((int) $variantId, $selectedIds, true),
+            ARRAY_FILTER_USE_BOTH
+        );
+
+        // Устаревший/пустой выбор не должен блокировать переход к оформлению.
+        if ($filtered === [] && $cart !== []) {
+            session()->put('cart_selected', array_map('intval', array_keys($cart)));
+
+            return $cart;
+        }
+
+        return $filtered;
     }
 
     /**

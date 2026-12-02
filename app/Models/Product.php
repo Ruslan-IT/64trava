@@ -195,6 +195,56 @@ class Product extends Model
     }
 
     /**
+     * Relative public-disk path for the main product photo.
+     * Falls back to the first gallery image when the main image is empty.
+     */
+    public function mainImagePath(): ?string
+    {
+        $image = $this->normalizeImagePath($this->image);
+
+        if ($image !== null) {
+            return $image;
+        }
+
+        $gallery = is_array($this->gallery) ? $this->gallery : [];
+
+        foreach ($gallery as $galleryImage) {
+            $image = $this->normalizeImagePath($galleryImage);
+
+            if ($image !== null) {
+                return $image;
+            }
+        }
+
+        return null;
+    }
+
+    private function normalizeImagePath(mixed $value): ?string
+    {
+        if (is_array($value)) {
+            $value = $value[0] ?? null;
+        }
+
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $value = trim($value);
+
+        if ($value === '') {
+            return null;
+        }
+
+        $value = ltrim($value, '/');
+
+        if (str_starts_with($value, 'storage/')) {
+            $value = substr($value, 8);
+        }
+
+        return $value !== '' ? $value : null;
+    }
+
+    /**
      * Remove image files that are no longer referenced by any product
      * (including soft-deleted ones). Safe for shared URL-hash imports.
      */

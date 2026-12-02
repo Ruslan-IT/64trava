@@ -23,20 +23,7 @@ class CartPage extends Component
     public function mount(CartService $cart): void
     {
         $this->loadCart($cart);
-
-        $selected = session('cart_selected');
-
-        if (!is_array($selected) || empty($selected)) {
-            $selected = array_map(
-                'intval',
-                array_keys($this->cart)
-            );
-
-            session()->put('cart_selected', $selected);
-        }
-
-        $this->selectedItems = array_map('intval', $selected);
-
+        $this->syncSelectedItemsWithCart();
         $this->calculateSelectedTotal();
     }
 
@@ -44,21 +31,7 @@ class CartPage extends Component
     public function refreshCart(CartService $cart): void
     {
         $this->loadCart($cart);
-
-        $cartIds = array_map(
-            'intval',
-            array_keys($this->cart)
-        );
-
-        $this->selectedItems = array_values(
-            array_intersect(
-                array_map('intval', $this->selectedItems),
-                $cartIds
-            )
-        );
-
-        session()->put('cart_selected', $this->selectedItems);
-
+        $this->syncSelectedItemsWithCart();
         $this->calculateSelectedTotal();
     }
 
@@ -258,5 +231,28 @@ class CartPage extends Component
         }
 
         return $selectedCart;
+    }
+
+    private function syncSelectedItemsWithCart(): void
+    {
+        $cartIds = array_map('intval', array_keys($this->cart));
+        $selected = session('cart_selected');
+
+        if (! is_array($selected)) {
+            $selected = [];
+        }
+
+        $selected = array_values(array_intersect(
+            array_map('intval', $selected),
+            $cartIds
+        ));
+
+        // Если выбор устарел/пуст, а корзина не пустая — выбираем все товары.
+        if ($selected === [] && $cartIds !== []) {
+            $selected = $cartIds;
+        }
+
+        $this->selectedItems = $selected;
+        session()->put('cart_selected', $this->selectedItems);
     }
 }

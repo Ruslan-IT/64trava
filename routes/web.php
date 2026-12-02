@@ -95,6 +95,17 @@ Route::post('/checkout', [CheckoutController::class, 'store'])->name('checkout.s
 
 Route::get('/order/success', [CheckoutController::class, 'success'])->name('order.success');
 
+Route::get('/order/{orderNumber}/payment', [\App\Http\Controllers\OrderPaymentController::class, 'show'])
+    ->where('orderNumber', 'ORD-[0-9]{8}-[0-9]{6}-[0-9]{3}')
+    ->name('order.payment');
+
+Route::post('/order/{orderNumber}/payment', [\App\Http\Controllers\OrderPaymentController::class, 'upload'])
+    ->where('orderNumber', 'ORD-[0-9]{8}-[0-9]{6}-[0-9]{3}')
+    ->name('order.payment.upload');
+
+Route::post('/webhooks/flowpay', \App\Http\Controllers\FlowPayWebhookController::class)
+    ->name('webhooks.flowpay');
+
 
 
 /*Route::get('/admin/orders/{number}', [AdminOrderController::class, 'show'])
@@ -102,6 +113,10 @@ Route::get('/order/success', [CheckoutController::class, 'success'])->name('orde
 
 Route::get('/admin/orders/{number}/download', [AdminOrderController::class, 'download'])
     ->name('admin.orders.download');
+
+Route::get('/admin/orders/{number}/receipt', [AdminOrderController::class, 'receipt'])
+    ->middleware('auth')
+    ->name('admin.orders.receipt');
 
 
 

@@ -2,8 +2,12 @@
 
 namespace App\Services;
 
+use App\Models\Product;
+use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Drawing;
+use PhpOffice\PhpSpreadsheet\Worksheet\MemoryDrawing;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class OrderExcelService
@@ -17,7 +21,7 @@ class OrderExcelService
 
     public function save(array $order): string
     {
-        if (!is_dir($this->directory)) {
+        if (! is_dir($this->directory)) {
             mkdir($this->directory, 0755, true);
         }
 
@@ -38,9 +42,9 @@ class OrderExcelService
 
         $date = now()->format('d.m.Y');
 
-        $fileName = $order['number'] . '_' . $date . '.xlsx';
+        $fileName = $order['number'].'_'.$date.'.xlsx';
 
-        $filePath = $this->directory . '/' . $fileName;
+        $filePath = $this->directory.'/'.$fileName;
 
         $writer = new Xlsx($spreadsheet);
         $writer->save($filePath);
@@ -50,7 +54,7 @@ class OrderExcelService
 
     private function createOrderSheet($sheet, array $order): void
     {
-        $sheet->fromArray([
+        $rows = [
             ['Номер заказа', $order['number']],
             ['Дата', $order['created_at']],
             ['Имя', $order['name']],
@@ -65,9 +69,22 @@ class OrderExcelService
             ['Скидка', $order['discount']],
             ['Доставка', $order['delivery']],
             ['Итого', $order['total']],
-        ], null, 'A1');
+            ['Способ доставки', $order['delivery_method'] ?? ''],
+        ];
 
-        $sheet->getStyle('A1:A14')->getFont()->setBold(true);
+        foreach ($order['extra_fields'] ?? [] as $extraField) {
+            if (! is_array($extraField) || count($extraField) < 2) {
+                continue;
+            }
+
+            $rows[] = [(string) $extraField[0], (string) $extraField[1]];
+        }
+
+        $sheet->fromArray($rows, null, 'A1');
+
+        $lastRow = count($rows);
+
+        $sheet->getStyle('A1:A'.$lastRow)->getFont()->setBold(true);
 
         $sheet->getStyle('B11:B14')
             ->getNumberFormat()
@@ -89,46 +106,53 @@ class OrderExcelService
             'Количество',
             'Цена',
             'Сумма',
+            'Product ID',
+            'Image Path',
         ]], null, 'A1');
 
-        $sheet->getStyle('A1:I1')->getFont()->setBold(true);
+        $sheet->getStyle('A1:K1')->getFont()->setBold(true);
 
         $row = 2;
 
         foreach ($order['items'] as $item) {
+            $imageRelative = $this->normalizeRelativeImagePath($item['image'] ?? null);
+            $absoluteImage = $this->getImagePath($imageRelative);
 
             $sheet->fromArray([[
                 $order['number'],
-                $item['image'] ?? '',
+                '',
                 $item['product_name'],
                 $item['manufacturer'] ?? '',
-                $item['variant_name'],
-                $item['sku'],
+                $item['variant_name'] ?? '',
+                $item['sku'] ?? '',
                 $item['quantity'],
                 $item['price'],
                 $item['total'],
-            ]], null, 'A' . $row);
+                $item['product_id'] ?? '',
+                $imageRelative ?? '',
+            ]], null, 'A'.$row);
 
-            $sheet->getStyle('G' . $row . ':H' . $row)
+            $sheet->getStyle('H'.$row.':I'.$row)
                 ->getNumberFormat()
                 ->setFormatCode('#,##0.00 ₽');
 
             $sheet->getRowDimension($row)->setRowHeight(90);
 
-            $imagePath = $this->getImagePath($item['image'] ?? null);
-
-            if ($imagePath) {
+            if ($absoluteImage) {
                 $drawing = new Drawing();
 
-                $drawing->setName($item['product_name']);
-                $drawing->setDescription($item['product_name']);
-                $drawing->setPath($imagePath);
+                $drawing->setName((string) ($item['product_name'] ?? 'product'));
+                $drawing->setDescription((string) ($item['product_name'] ?? 'product'));
+                $drawing->setPath($absoluteImage);
                 $drawing->setHeight(80);
-                $drawing->setCoordinates('B' . $row);
+                $drawing->setCoordinates('B'.$row);
                 $drawing->setOffsetX(5);
                 $drawing->setOffsetY(5);
                 $drawing->setWorksheet($sheet);
             }
+
+            // Keep a readable path for admin re-load even when a drawing is embedded.
+            $sheet->setCellValue('K'.$row, $imageRelative ?? '');
 
             $row++;
         }
@@ -142,11 +166,36 @@ class OrderExcelService
         $sheet->getColumnDimension('G')->setWidth(15);
         $sheet->getColumnDimension('H')->setWidth(15);
         $sheet->getColumnDimension('I')->setWidth(15);
+        $sheet->getColumnDimension('J')->setWidth(12);
+        $sheet->getColumnDimension('K')->setWidth(40);
     }
 
     private function getImagePath(?string $image): ?string
     {
-        if (!$image) {
+        $image = $this->normalizeRelativeImagePath($image);
+
+        if (! $image) {
+            return null;
+        }
+
+        $path = storage_path('app/public/'.$image);
+
+        return file_exists($path) ? $path : null;
+    }
+
+    private function normalizeRelativeImagePath(mixed $image): ?string
+    {
+        if (is_array($image)) {
+            $image = $image[0] ?? null;
+        }
+
+        if (! is_string($image)) {
+            return null;
+        }
+
+        $image = trim($image);
+
+        if ($image === '') {
             return null;
         }
 
@@ -156,9 +205,7 @@ class OrderExcelService
             $image = substr($image, 8);
         }
 
-        $path = storage_path('app/public/' . $image);
-
-        return file_exists($path) ? $path : null;
+        return $image !== '' ? $image : null;
     }
 
     private function createBonusesSheet($sheet, array $order): void
@@ -187,7 +234,7 @@ class OrderExcelService
                 $bonus['quantity'] ?? 0,
                 $bonus['productId'] ?? '',
                 $bonus['bonusProductId'] ?? '',
-            ]], null, 'A' . $row);
+            ]], null, 'A'.$row);
 
             $row++;
         }
@@ -203,11 +250,11 @@ class OrderExcelService
 
     public function all(): array
     {
-        if (!is_dir($this->directory)) {
+        if (! is_dir($this->directory)) {
             return [];
         }
 
-        $files = glob($this->directory . '/*.xlsx');
+        $files = glob($this->directory.'/*.xlsx');
 
         $orders = [];
 
@@ -216,7 +263,7 @@ class OrderExcelService
 
             $sheet = $spreadsheet->getSheetByName('Заказ');
 
-            if (!$sheet) {
+            if (! $sheet) {
                 continue;
             }
 
@@ -235,6 +282,9 @@ class OrderExcelService
                 'discount' => $sheet->getCell('B12')->getValue(),
                 'delivery' => $sheet->getCell('B13')->getValue(),
                 'total' => $sheet->getCell('B14')->getValue(),
+                'delivery_method' => $sheet->getCell('A15')->getValue() === 'Способ доставки'
+                    ? $sheet->getCell('B15')->getValue()
+                    : '',
                 'file' => basename($file),
             ];
         }
@@ -244,9 +294,9 @@ class OrderExcelService
 
     public function find(string $number): ?array
     {
-        $files = glob($this->directory . '/' . $number . '_*.xlsx');
+        $files = glob($this->directory.'/'.$number.'_*.xlsx');
 
-        if (!$files) {
+        if (! $files) {
             return null;
         }
 
@@ -257,7 +307,7 @@ class OrderExcelService
         $orderSheet = $spreadsheet->getSheetByName('Заказ');
         $itemsSheet = $spreadsheet->getSheetByName('Товары');
 
-        if (!$orderSheet) {
+        if (! $orderSheet) {
             return null;
         }
 
@@ -276,46 +326,163 @@ class OrderExcelService
             'discount' => $orderSheet->getCell('B12')->getValue(),
             'delivery' => $orderSheet->getCell('B13')->getValue(),
             'total' => $orderSheet->getCell('B14')->getValue(),
+            'delivery_method' => $orderSheet->getCell('A15')->getValue() === 'Способ доставки'
+                ? $orderSheet->getCell('B15')->getValue()
+                : '',
             'file' => basename($file),
             'items' => [],
         ];
 
         if ($itemsSheet) {
-            $rows = $itemsSheet->toArray(null, true, true, true);
+            $headers = $itemsSheet->rangeToArray('A1:K1', null, true, true, true)[1] ?? [];
+            $hasManufacturer = trim((string) ($headers['D'] ?? '')) === 'Производитель';
 
+            $rows = $itemsSheet->toArray(null, true, true, true);
             array_shift($rows);
+
+            $excelRowNumber = 2;
 
             foreach ($rows as $row) {
                 if (empty($row['A'])) {
+                    $excelRowNumber++;
+
                     continue;
                 }
 
-                $order['items'][] = [
-                    'number' => $row['A'],
-                    'image' => $row['B'],
-                    'product_name' => $row['C'],
-                    'variant_name' => $row['D'],
-                    'sku' => $row['E'],
-                    'quantity' => $row['F'],
-                    'price' => $row['G'],
-                    'total' => $row['H'],
-                ];
+                if ($hasManufacturer) {
+                    $productId = (int) ($row['J'] ?? 0) ?: null;
+                    $imageFromCell = $row['K'] ?? $row['B'] ?? '';
+                    $item = [
+                        'number' => $row['A'],
+                        'product_name' => $row['C'] ?? '',
+                        'manufacturer' => $row['D'] ?? '',
+                        'variant_name' => $row['E'] ?? '',
+                        'sku' => $row['F'] ?? '',
+                        'quantity' => $row['G'] ?? '',
+                        'price' => $row['H'] ?? '',
+                        'total' => $row['I'] ?? '',
+                        'product_id' => $productId,
+                    ];
+                } else {
+                    // Legacy sheet without manufacturer column.
+                    $productId = null;
+                    $imageFromCell = $row['B'] ?? '';
+                    $item = [
+                        'number' => $row['A'],
+                        'product_name' => $row['C'] ?? '',
+                        'manufacturer' => '',
+                        'variant_name' => $row['D'] ?? '',
+                        'sku' => $row['E'] ?? '',
+                        'quantity' => $row['F'] ?? '',
+                        'price' => $row['G'] ?? '',
+                        'total' => $row['H'] ?? '',
+                        'product_id' => null,
+                    ];
+                }
+
+                $item['image'] = $this->resolveItemImage(
+                    sheet: $itemsSheet,
+                    orderNumber: (string) $order['number'],
+                    excelRowNumber: $excelRowNumber,
+                    imageFromCell: is_string($imageFromCell) ? $imageFromCell : null,
+                    productId: $productId,
+                );
+
+                $order['items'][] = $item;
+                $excelRowNumber++;
             }
         }
 
         return $order;
     }
 
+    private function resolveItemImage(
+        Worksheet $sheet,
+        string $orderNumber,
+        int $excelRowNumber,
+        ?string $imageFromCell,
+        ?int $productId,
+    ): ?string {
+        $fromCell = $this->normalizeRelativeImagePath($imageFromCell);
+
+        if ($fromCell && Storage::disk('public')->exists($fromCell)) {
+            return $fromCell;
+        }
+
+        if ($productId) {
+            $product = Product::withTrashed()->find($productId);
+            $fromProduct = $product?->mainImagePath();
+
+            if ($fromProduct && Storage::disk('public')->exists($fromProduct)) {
+                return $fromProduct;
+            }
+        }
+
+        $fromDrawing = $this->extractDrawingImage($sheet, $orderNumber, $excelRowNumber);
+
+        if ($fromDrawing) {
+            return $fromDrawing;
+        }
+
+        return $fromCell;
+    }
+
+    private function extractDrawingImage(Worksheet $sheet, string $orderNumber, int $excelRowNumber): ?string
+    {
+        $coordinate = 'B'.$excelRowNumber;
+
+        foreach ($sheet->getDrawingCollection() as $drawing) {
+            if ($drawing->getCoordinates() !== $coordinate) {
+                continue;
+            }
+
+            $relative = 'order-images/'.$orderNumber.'/row-'.$excelRowNumber;
+
+            if ($drawing instanceof Drawing) {
+                $sourcePath = $drawing->getPath();
+                $extension = pathinfo((string) parse_url($sourcePath, PHP_URL_FRAGMENT), PATHINFO_EXTENSION)
+                    ?: pathinfo($sourcePath, PATHINFO_EXTENSION)
+                    ?: 'jpg';
+                $relative .= '.'.strtolower($extension);
+
+                $contents = @file_get_contents($sourcePath);
+
+                if ($contents === false || $contents === '') {
+                    return null;
+                }
+
+                Storage::disk('public')->put($relative, $contents);
+
+                return $relative;
+            }
+
+            if ($drawing instanceof MemoryDrawing) {
+                $relative .= '.png';
+                ob_start();
+                call_user_func($drawing->getRenderingFunction(), $drawing->getImageResource());
+                $contents = ob_get_clean();
+
+                if (! is_string($contents) || $contents === '') {
+                    return null;
+                }
+
+                Storage::disk('public')->put($relative, $contents);
+
+                return $relative;
+            }
+        }
+
+        return null;
+    }
+
     public function getFilePath(string $number)
     {
-        $files = glob($this->directory . '/' . $number . '_*.xlsx');
+        $files = glob($this->directory.'/'.$number.'_*.xlsx');
 
-        if (!$files) {
+        if (! $files) {
             return null;
         }
 
         return $files[0];
     }
-
-
 }

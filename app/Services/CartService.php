@@ -37,6 +37,7 @@ class CartService
         $cart[$variantId]['quantity'] = $cart[$variantId]['quantity'] + $quantity;
 
         session()->put('cart', $cart);
+        $this->rememberSelectedVariant($variantId);
 
         return $cart;
     }
@@ -62,10 +63,17 @@ class CartService
 
         session()->put('cart', $cart);
 
+        if ($quantity > 0) {
+            $this->rememberSelectedVariant($variant->id);
+        } else {
+            $this->forgetSelectedVariant($variant->id);
+        }
+
         // Если корзина стала пустой — очищаем выбор бонусов и промокод
         if (empty($cart)) {
             session()->forget('bonuses');
             session()->forget('promo_code');
+            session()->forget('cart_selected');
         }
 
         return $cart;
@@ -81,11 +89,13 @@ class CartService
         unset($cart[$variantId]);
 
         session()->put('cart', $cart);
+        $this->forgetSelectedVariant($variantId);
 
         // Если корзина стала пустой — очищаем выбор бонусов и промокод
         if (empty($cart)) {
             session()->forget('bonuses');
             session()->forget('promo_code');
+            session()->forget('cart_selected');
         }
 
         return $cart;
@@ -99,6 +109,41 @@ class CartService
         session()->forget('cart');
         session()->forget('bonuses');
         session()->forget('promo_code');
+        session()->forget('cart_selected');
+    }
+
+    private function rememberSelectedVariant(int $variantId): void
+    {
+        $selected = session('cart_selected', []);
+
+        if (! is_array($selected)) {
+            $selected = [];
+        }
+
+        $selected = array_map('intval', $selected);
+
+        if (! in_array($variantId, $selected, true)) {
+            $selected[] = $variantId;
+        }
+
+        session()->put('cart_selected', array_values($selected));
+    }
+
+    private function forgetSelectedVariant(int $variantId): void
+    {
+        $selected = session('cart_selected', []);
+
+        if (! is_array($selected)) {
+            return;
+        }
+
+        session()->put(
+            'cart_selected',
+            array_values(array_filter(
+                array_map('intval', $selected),
+                fn (int $id) => $id !== $variantId
+            ))
+        );
     }
 
     /**

@@ -1,0 +1,281 @@
+<?php
+
+namespace App\Models;
+
+use App\Support\OrderPaymentStatus;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+class OrderPayment extends Model
+{
+    public const METHOD_CARD_SBP = 'card-sbp';
+
+    public const METHOD_CRYPTO_FLOWPAY = 'crypto-flowpay';
+
+    public const PROVIDER_MANUAL = 'manual';
+
+    public const PROVIDER_FLOWPAY = 'flowpay';
+
+    protected $fillable = [
+        'order_number',
+        'amount',
+        'payment_method',
+        'provider',
+        'external_id',
+        'hosted_url',
+        'charge_amount',
+        'charge_currency',
+        'fx_rate',
+        'fx_source',
+        'fx_fetched_at',
+        'pay_currency',
+        'pay_amount',
+        'expires_at',
+        'status',
+        'access_token_hash',
+        'payment_details',
+        'receipt_path',
+        'receipt_uploaded_at',
+        'rejection_reason',
+        'paid_at',
+        'confirmed_by',
+    ];
+
+    protected $casts = [
+        'amount' => 'decimal:2',
+        'charge_amount' => 'decimal:2',
+        'fx_rate' => 'decimal:6',
+        'payment_details' => 'array',
+        'receipt_uploaded_at' => 'datetime',
+        'fx_fetched_at' => 'datetime',
+        'expires_at' => 'datetime',
+        'paid_at' => 'datetime',
+    ];
+
+    public function confirmedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'confirmed_by');
+    }
+
+    public function statusLabel(): string
+    {
+        return OrderPaymentStatus::label($this->status);
+    }
+
+    public function isFlowPay(): bool
+    {
+        return $this->provider === self::PROVIDER_FLOWPAY
+            || $this->payment_method === self::METHOD_CRYPTO_FLOWPAY;
+    }
+
+    public function allowsReceiptUpload(): bool
+    {
+        if ($this->isFlowPay()) {
+            return false;
+        }
+
+        return in_array($this->status, [
+            OrderPaymentStatus::PENDING,
+            OrderPaymentStatus::REJECTED,
+        ], true);
+    }
+
+    public function canBeConfirmed(): bool
+    {
+        if ($this->isFlowPay()) {
+            return false;
+        }
+
+        return $this->status === OrderPaymentStatus::REVIEW
+            && filled($this->receipt_path);
+    }
+
+    public function canBeRejected(): bool
+    {
+        if ($this->isFlowPay()) {
+            return false;
+        }
+
+        return $this->status === OrderPaymentStatus::REVIEW
+            && filled($this->receipt_path);
+    }
+
+    public function tokenMatches(string $plainToken): bool
+    {
+        if ($plainToken === '' || $this->access_token_hash === '') {
+            return false;
+        }
+
+        return hash_equals($this->access_token_hash, hash('sha256', $plainToken));
+    }
+
+    /**
+     * @return array{token: string, payment: self}
+     */
+    public static function createForOrder(
+        string $orderNumber,
+        float $amount,
+        CheckoutPaymentMethod $method,
+    ): array {
+        $token = Str::random(64);
+
+        $payment = static::query()->create([
+            'order_number' => $orderNumber,
+            'amount' => $amount,
+            'payment_method' => $method->slug,
+            'provider' => self::PROVIDER_MANUAL,
+            'status' => OrderPaymentStatus::PENDING,
+            'access_token_hash' => hash('sha256', $token),
+            'payment_details' => $method->requisiteSnapshot(),
+        ]);
+
+        return [
+            'token' => $token,
+            'payment' => $payment,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $fx
+     * @param  array<string, mixed>  $charge
+     */
+    public static function createFlowPayPending(
+        string $orderNumber,
+        float $amountRub,
+        CheckoutPaymentMethod $method,
+        array $fx,
+        array $charge,
+    ): self {
+        $expiresAt = null;
+
+        if (! empty($charge['expires_at'])) {
+            try {
+                $expiresAt = \Illuminate\Support\Carbon::parse($charge['expires_at']);
+            } catch (\Throwable) {
+                $expiresAt = null;
+            }
+        }
+
+        return static::query()->create([
+            'order_number' => $orderNumber,
+            'amount' => $amountRub,
+            'payment_method' => $method->slug,
+            'provider' => self::PROVIDER_FLOWPAY,
+            'external_id' => (string) $charge['id'],
+            'hosted_url' => (string) $charge['hosted_url'],
+            'charge_amount' => (float) ($charge['amount'] ?? $fx['usd']),
+            'charge_currency' => (string) ($charge['currency'] ?? 'USD'),
+            'fx_rate' => $fx['rate'],
+            'fx_source' => $fx['source'],
+            'fx_fetched_at' => $fx['fetched_at'],
+            'expires_at' => $expiresAt,
+            'status' => OrderPaymentStatus::PENDING,
+            'access_token_hash' => hash('sha256', Str::random(64)),
+            'payment_details' => [
+                'method_name' => $method->name,
+                'provider' => self::PROVIDER_FLOWPAY,
+                'flowpay_mode' => $charge['mode'] ?? 'hosted',
+            ],
+        ]);
+    }
+
+    /**
+     * Filled requisites only, for UI.
+     *
+     * @return array<string, string>
+     */
+    public function visibleRequisites(): array
+    {
+        $details = $this->payment_details ?? [];
+        $map = [
+            'recipient_name' => 'Получатель',
+            'sbp_phone' => 'Телефон СБП',
+            'card_number' => 'Номер карты',
+            'bank_name' => 'Банк',
+            'instruction' => 'Инструкция',
+        ];
+
+        $visible = [];
+
+        foreach ($map as $key => $label) {
+            $value = trim((string) ($details[$key] ?? ''));
+
+            if ($value !== '') {
+                $visible[$label] = $value;
+            }
+        }
+
+        return $visible;
+    }
+
+    public function storeReceipt($uploadedFile): void
+    {
+        if (filled($this->receipt_path)) {
+            Storage::disk('local')->delete($this->receipt_path);
+        }
+
+        $extension = strtolower($uploadedFile->getClientOriginalExtension() ?: 'bin');
+        $path = $uploadedFile->storeAs(
+            'order-receipts/'.$this->order_number,
+            'receipt-'.now()->format('YmdHis').'.'.$extension,
+            'local'
+        );
+
+        $this->forceFill([
+            'receipt_path' => $path,
+            'receipt_uploaded_at' => now(),
+            'status' => OrderPaymentStatus::REVIEW,
+            'rejection_reason' => null,
+        ])->save();
+    }
+
+    public function markPaid(?User $admin = null): void
+    {
+        $this->forceFill([
+            'status' => OrderPaymentStatus::PAID,
+            'paid_at' => now(),
+            'confirmed_by' => $admin?->id,
+            'rejection_reason' => null,
+        ])->save();
+    }
+
+    public function markRejected(string $reason): void
+    {
+        $this->forceFill([
+            'status' => OrderPaymentStatus::REJECTED,
+            'rejection_reason' => $reason,
+            'paid_at' => null,
+            'confirmed_by' => null,
+        ])->save();
+    }
+
+    public function markUnderpaid(?string $payCurrency = null, ?string $payAmount = null): void
+    {
+        if ($this->status === OrderPaymentStatus::PAID) {
+            return;
+        }
+
+        $this->forceFill([
+            'status' => OrderPaymentStatus::UNDERPAID,
+            'pay_currency' => $payCurrency ?: $this->pay_currency,
+            'pay_amount' => $payAmount ?: $this->pay_amount,
+            'paid_at' => null,
+            'confirmed_by' => null,
+        ])->save();
+    }
+
+    public function markExpired(): void
+    {
+        if ($this->status === OrderPaymentStatus::PAID) {
+            return;
+        }
+
+        $this->forceFill([
+            'status' => OrderPaymentStatus::EXPIRED,
+            'paid_at' => null,
+            'confirmed_by' => null,
+        ])->save();
+    }
+}

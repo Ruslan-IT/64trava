@@ -9,13 +9,14 @@
             font-size: 26px;
             font-weight: 700;
             margin-bottom: 24px;
+            color: var(--gray-950, #111827);
         }
 
         .orders-table-wrapper {
             width: 100%;
             overflow-x: auto;
             background: #ffffff;
-            border: 1px solid #e5e7eb;
+            border: 1px solid var(--gray-200, #e5e7eb);
             border-radius: 12px;
         }
 
@@ -27,20 +28,20 @@
 
         .orders-table th {
             padding: 14px 16px;
-            background: #f9fafb;
-            border-bottom: 1px solid #e5e7eb;
+            background: var(--primary-50, #f0fdf4);
+            border-bottom: 1px solid var(--gray-200, #e5e7eb);
             font-size: 13px;
             font-weight: 600;
-            color: #374151;
+            color: var(--gray-700, #374151);
             text-align: left;
             white-space: nowrap;
         }
 
         .orders-table td {
             padding: 16px;
-            border-bottom: 1px solid #f0f0f0;
+            border-bottom: 1px solid var(--gray-100, #f3f4f6);
             vertical-align: middle;
-            color: #374151;
+            color: var(--gray-700, #374151);
         }
 
         .orders-table tbody tr:last-child td {
@@ -48,45 +49,167 @@
         }
 
         .orders-table tbody tr:hover {
-            background: #fafafa;
+            background: var(--primary-50, #f0fdf4);
         }
 
         .order-number {
-            color: #2563eb;
+            color: var(--primary-700, #15803d);
             font-weight: 600;
             text-decoration: none;
             white-space: nowrap;
         }
 
         .order-number:hover {
+            color: var(--primary-800, #166534);
             text-decoration: underline;
         }
 
         .order-total {
             font-weight: 700;
             white-space: nowrap;
+            color: var(--gray-950, #111827);
+        }
+
+        .payment-status {
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+            white-space: nowrap;
+            background: var(--gray-100, #f3f4f6);
+            color: var(--gray-700, #374151);
+        }
+
+        .payment-status.is-pending {
+            background: var(--primary-50, #ecfdf5);
+            color: var(--primary-700, #047857);
+        }
+
+        .payment-status.is-review {
+            background: var(--primary-100, #dcfce7);
+            color: var(--primary-800, #166534);
+        }
+
+        .payment-status.is-paid {
+            background: var(--primary-200, #bbf7d0);
+            color: var(--primary-950, #14532d);
+        }
+
+        .payment-status.is-rejected,
+        .payment-status.is-expired {
+            background: #fef2f2;
+            color: #b91c1c;
+        }
+
+        .payment-status.is-underpaid {
+            background: #fff7ed;
+            color: #c2410c;
         }
 
         .download-button {
             display: inline-block;
             padding: 8px 12px;
             border-radius: 7px;
-            background: #f3f4f6;
-            color: #374151;
+            background: var(--primary-100, #dcfce7);
+            color: var(--primary-800, #166534);
             font-size: 13px;
-            font-weight: 500;
+            font-weight: 600;
             text-decoration: none;
             white-space: nowrap;
+            border: 1px solid var(--primary-300, #86efac);
         }
 
         .download-button:hover {
-            background: #e5e7eb;
+            background: var(--primary-200, #bbf7d0);
         }
 
         .empty-orders {
             padding: 50px 20px;
             text-align: center;
-            color: #6b7280;
+            color: var(--gray-500, #6b7280);
+        }
+
+        .dark .orders-title {
+            color: #f9fafb;
+        }
+
+        .dark .orders-table-wrapper {
+            background: var(--gray-900, #111827);
+            border-color: var(--gray-700, #374151);
+        }
+
+        .dark .orders-table th {
+            background: color-mix(in oklab, var(--primary-950, #052e16) 70%, var(--gray-900, #111827));
+            border-bottom-color: var(--gray-700, #374151);
+            color: var(--gray-200, #e5e7eb);
+        }
+
+        .dark .orders-table td {
+            border-bottom-color: var(--gray-800, #1f2937);
+            color: var(--gray-200, #e5e7eb);
+        }
+
+        .dark .orders-table tbody tr:hover {
+            background: color-mix(in oklab, var(--primary-950, #052e16) 55%, var(--gray-900, #111827));
+        }
+
+        .dark .order-number {
+            color: var(--primary-400, #4ade80);
+        }
+
+        .dark .order-number:hover {
+            color: var(--primary-300, #86efac);
+        }
+
+        .dark .order-total {
+            color: #f9fafb;
+        }
+
+        .dark .payment-status {
+            background: var(--gray-800, #1f2937);
+            color: var(--gray-200, #e5e7eb);
+        }
+
+        .dark .payment-status.is-pending {
+            background: color-mix(in oklab, var(--primary-950, #052e16) 80%, transparent);
+            color: var(--primary-300, #86efac);
+        }
+
+        .dark .payment-status.is-review {
+            background: color-mix(in oklab, var(--primary-900, #14532d) 75%, transparent);
+            color: var(--primary-200, #bbf7d0);
+        }
+
+        .dark .payment-status.is-paid {
+            background: color-mix(in oklab, var(--primary-800, #166534) 70%, transparent);
+            color: var(--primary-100, #dcfce7);
+        }
+
+        .dark .payment-status.is-rejected,
+        .dark .payment-status.is-expired {
+            background: #450a0a;
+            color: #fecaca;
+        }
+
+        .dark .payment-status.is-underpaid {
+            background: #431407;
+            color: #fdba74;
+        }
+
+        .dark .download-button {
+            background: color-mix(in oklab, var(--primary-950, #052e16) 75%, var(--gray-900, #111827));
+            color: var(--primary-200, #bbf7d0);
+            border-color: var(--primary-700, #15803d);
+        }
+
+        .dark .download-button:hover {
+            background: color-mix(in oklab, var(--primary-900, #14532d) 70%, var(--gray-900, #111827));
+        }
+
+        .dark .empty-orders {
+            color: var(--gray-400, #9ca3af);
         }
     </style>
 
@@ -112,6 +235,7 @@
                   {{--  <th>Город</th>
                     <th>Адрес</th>--}}
                     <th>Итого</th>
+                    <th>Оплата</th>
                     <th>Excel</th>
                 </tr>
                 </thead>
@@ -119,6 +243,9 @@
                 <tbody>
 
                 @forelse($orders as $order)
+                    @php
+                        $paymentStatus = $paymentStatuses[$order['number']] ?? null;
+                    @endphp
 
                     <tr>
 
@@ -147,16 +274,18 @@
                             {{ $order['email'] }}
                         </td>
 
-                       {{-- <td>
-                            {{ $order['city'] }}
-                        </td>--}}
-
-                       {{-- <td>
-                            {{ $order['address'] }}
-                        </td>--}}
-
                         <td class="order-total">
                             {{ number_format((float) $order['total'], 0, '.', ' ') }} ₽
+                        </td>
+
+                        <td>
+                            @if($paymentStatus)
+                                <span class="payment-status is-{{ $paymentStatus['status'] }}">
+                                    {{ $paymentStatus['method'] ?? 'Оплата' }}: {{ $paymentStatus['label'] }}
+                                </span>
+                            @else
+                                —
+                            @endif
                         </td>
 
                         <td>
@@ -173,7 +302,7 @@
                 @empty
 
                     <tr>
-                        <td colspan="9">
+                        <td colspan="8">
                             <div class="empty-orders">
                                 Заказов пока нет
                             </div>
