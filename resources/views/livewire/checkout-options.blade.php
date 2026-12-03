@@ -72,6 +72,13 @@
             Способ доставки
         </h2>
 
+        <input
+            type="hidden"
+            name="delivery"
+            id="checkout-delivery-slug"
+            value="{{ $selectedDeliverySlug }}"
+        >
+
         <div class="delivery-grid">
 
             @forelse($availableDeliveries as $deliveryMethod)
@@ -80,9 +87,10 @@
                     <input
                         wire:model.live="selectedDeliverySlug"
                         type="radio"
-                        name="delivery"
+                        name="delivery_ui"
                         value="{{ $deliveryMethod->slug }}"
                         required
+                        onclick="document.getElementById('checkout-delivery-slug').value = this.value"
                     >
 
                     <span class="choice-card__content">
@@ -307,6 +315,13 @@
             3. Способ оплаты
         </h2>
 
+        <input
+            type="hidden"
+            name="payment_method"
+            id="checkout-payment-method"
+            value="{{ $selectedPaymentSlug }}"
+        >
+
         <div class="payment-grid">
 
             @forelse($availablePayments as $paymentMethod)
@@ -315,9 +330,10 @@
                     <input
                         wire:model.live="selectedPaymentSlug"
                         type="radio"
-                        name="payment_method"
+                        name="payment_method_ui"
                         value="{{ $paymentMethod->slug }}"
                         required
+                        onclick="document.getElementById('checkout-payment-method').value = this.value"
                     >
 
                     <span class="payment-card__content">

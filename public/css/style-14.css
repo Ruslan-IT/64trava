@@ -3465,6 +3465,8 @@ input, button {
     height: 80px;
     flex-shrink: 0;
     object-fit: cover;
+    border-radius: 5px;
+    border: 2px solid #EDEDED;
 }
 
 .cart-product-info {
@@ -3562,15 +3564,21 @@ input, button {
 
 .cart-product-property{
     display: flex;
+    align-items: center;
     gap: 4px;
 }
 
+.cart-product-property--wide {
+    flex: 1 1 100%;
+    max-width: 100%;
+}
 
-
+.cart-product-property-icon,
 .cart-product-property img {
     width: 20px;
     height: 20px;
     object-fit: contain;
+    flex-shrink: 0;
 }
 
 .cart-product-property strong {

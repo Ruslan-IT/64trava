@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Category;
+use App\Models\CheckoutPaymentMethod;
 use App\Models\OrderPayment;
 use App\Models\ProductVariant;
 use App\Models\PromoCode;
@@ -633,60 +634,34 @@ class CheckoutController extends Controller
             ]);
         }
 
-        if ($paymentMethod->slug === OrderPayment::METHOD_CRYPTO_FLOWPAY) {
-            try {
-                if (! $flowPayClient->isConfigured()) {
-                    throw new \RuntimeException($flowPaySettings->unavailableReason());
-                }
+        $isFlowPayCheckout = $paymentMethod->slug === OrderPayment::METHOD_CRYPTO_FLOWPAY;
 
-                $fx = $exchangeRateService->rubToUsd((float) $total);
+        Log::info('Checkout payment branch', [
+            'order' => $orderNumber,
+            'payment_slug' => $paymentMethod->slug,
+            'flowpay_branch' => $isFlowPayCheckout,
+        ]);
 
-                if ($fx['usd'] <= 0) {
-                    throw new \RuntimeException('Converted USD amount is invalid.');
-                }
+        if ($isFlowPayCheckout) {
+            $flowPayResult = $this->createFlowPayHostedPayment(
+                orderNumber: $orderNumber,
+                amountRub: (float) $total,
+                paymentMethod: $paymentMethod,
+                flowPayClient: $flowPayClient,
+                flowPaySettings: $flowPaySettings,
+                exchangeRateService: $exchangeRateService,
+            );
 
-                $charge = $flowPayClient->createHostedCharge(
-                    amount: $fx['usd'],
-                    currency: $flowPaySettings->chargeCurrency(),
-                    orderId: $orderNumber,
-                    metadata: [
-                        'amount_rub' => (float) $total,
-                        'fx_rate' => $fx['rate'],
-                        'fx_source' => $fx['source'],
-                    ],
-                );
+            $flowPayHostedUrl = $flowPayResult['hosted_url'];
+            $flowPayFailedMessage = $flowPayResult['error'];
 
-                try {
-                    OrderPayment::createFlowPayPending(
-                        orderNumber: $orderNumber,
-                        amountRub: (float) $total,
-                        method: $paymentMethod,
-                        fx: $fx,
-                        charge: $charge,
-                    );
-                } catch (\Throwable $e) {
-                    Log::error('FlowPay charge created but local payment save failed', [
-                        'order' => $orderNumber,
-                        'charge_id' => $charge['id'] ?? null,
-                        'hosted_url' => $charge['hosted_url'] ?? null,
-                        'message' => $e->getMessage(),
-                    ]);
-
-                    throw new \RuntimeException('Не удалось сохранить платёж FlowPay локально.', 0, $e);
-                }
-
-                $flowPayHostedUrl = (string) $charge['hosted_url'];
-            } catch (\Throwable $e) {
-                Log::error('FlowPay checkout payment failed', [
-                    'order' => $orderNumber,
-                    'message' => $e->getMessage(),
+            if ($flowPayFailedMessage !== null) {
+                session()->put('flowpay_retry', [
+                    'order_number' => $orderNumber,
+                    'amount_rub' => (float) $total,
+                    'payment_method_id' => $paymentMethod->id,
+                    'created_at' => now()->timestamp,
                 ]);
-
-                $reason = $e->getMessage();
-                $flowPayFailedMessage = (str_contains($reason, 'FlowPay')
-                        ? $reason
-                        : 'Не удалось создать криптоплатёж FlowPay.')
-                    .' Заказ сохранён под номером '.$orderNumber.'.';
             }
         }
 
@@ -715,15 +690,24 @@ class CheckoutController extends Controller
         }
 
         if (is_string($flowPayHostedUrl) && $flowPayHostedUrl !== '') {
+            session()->forget('flowpay_retry');
+
             return redirect()->away($flowPayHostedUrl);
         }
 
-        if (is_string($flowPayFailedMessage) && $flowPayFailedMessage !== '') {
+        // FlowPay checkout must never fall through to the local success page:
+        // that page implies the order is finished, while crypto payment is still pending.
+        if ($isFlowPayCheckout) {
+            $message = (is_string($flowPayFailedMessage) && $flowPayFailedMessage !== '')
+                ? $flowPayFailedMessage
+                : ('Не удалось создать криптоплатёж FlowPay. Заказ сохранён под номером '.$orderNumber.'.');
+
             return response()->view('order.payment-unavailable', [
                 'orderNumber' => $orderNumber,
-                'message' => $flowPayFailedMessage,
+                'message' => $message,
+                'canRetryFlowPay' => session()->has('flowpay_retry'),
                 'categories' => Category::orderBy('name')->get(),
-            ]);
+            ], 422);
         }
 
         /*
@@ -742,6 +726,177 @@ class CheckoutController extends Controller
         */
 
         return redirect()->route('order.success');
+    }
+
+    /**
+     * Safe retry of FlowPay charge creation without duplicating the Excel order.
+     */
+    public function retryFlowPay(
+        Request $request,
+        FlowPayClient $flowPayClient,
+        FlowPaySettingsService $flowPaySettings,
+        ExchangeRateService $exchangeRateService,
+    ) {
+        $retry = session('flowpay_retry');
+
+        if (! is_array($retry)
+            || blank($retry['order_number'] ?? null)
+            || blank($retry['payment_method_id'] ?? null)
+            || ! isset($retry['amount_rub'])
+        ) {
+            return redirect()->route('cart.index');
+        }
+
+        $createdAt = (int) ($retry['created_at'] ?? 0);
+
+        if ($createdAt > 0 && (now()->timestamp - $createdAt) > 3600) {
+            session()->forget('flowpay_retry');
+
+            return response()->view('order.payment-unavailable', [
+                'orderNumber' => (string) $retry['order_number'],
+                'message' => 'Срок повторной попытки оплаты истёк. Свяжитесь с менеджером и сообщите номер заказа.',
+                'canRetryFlowPay' => false,
+                'categories' => Category::orderBy('name')->get(),
+            ], 422);
+        }
+
+        $existing = OrderPayment::query()
+            ->where('provider', OrderPayment::PROVIDER_FLOWPAY)
+            ->where('order_number', (string) $retry['order_number'])
+            ->whereNotNull('hosted_url')
+            ->latest('id')
+            ->first();
+
+        if ($existing && filled($existing->hosted_url)) {
+            session()->forget('flowpay_retry');
+
+            return redirect()->away((string) $existing->hosted_url);
+        }
+
+        $paymentMethod = CheckoutPaymentMethod::query()->find($retry['payment_method_id']);
+
+        if (! $paymentMethod || $paymentMethod->slug !== OrderPayment::METHOD_CRYPTO_FLOWPAY) {
+            session()->forget('flowpay_retry');
+
+            return redirect()->route('cart.index');
+        }
+
+        $result = $this->createFlowPayHostedPayment(
+            orderNumber: (string) $retry['order_number'],
+            amountRub: (float) $retry['amount_rub'],
+            paymentMethod: $paymentMethod,
+            flowPayClient: $flowPayClient,
+            flowPaySettings: $flowPaySettings,
+            exchangeRateService: $exchangeRateService,
+        );
+
+        if (is_string($result['hosted_url']) && $result['hosted_url'] !== '') {
+            session()->forget('flowpay_retry');
+
+            return redirect()->away($result['hosted_url']);
+        }
+
+        return response()->view('order.payment-unavailable', [
+            'orderNumber' => (string) $retry['order_number'],
+            'message' => $result['error'] ?? 'Не удалось создать криптоплатёж FlowPay.',
+            'canRetryFlowPay' => true,
+            'categories' => Category::orderBy('name')->get(),
+        ], 422);
+    }
+
+    /**
+     * @return array{hosted_url: ?string, error: ?string}
+     */
+    private function createFlowPayHostedPayment(
+        string $orderNumber,
+        float $amountRub,
+        CheckoutPaymentMethod $paymentMethod,
+        FlowPayClient $flowPayClient,
+        FlowPaySettingsService $flowPaySettings,
+        ExchangeRateService $exchangeRateService,
+    ): array {
+        try {
+            if (! $flowPayClient->isConfigured()) {
+                throw new \RuntimeException($flowPaySettings->unavailableReason());
+            }
+
+            $existing = OrderPayment::query()
+                ->where('provider', OrderPayment::PROVIDER_FLOWPAY)
+                ->where('order_number', $orderNumber)
+                ->whereNotNull('hosted_url')
+                ->latest('id')
+                ->first();
+
+            if ($existing && filled($existing->hosted_url)) {
+                return [
+                    'hosted_url' => (string) $existing->hosted_url,
+                    'error' => null,
+                ];
+            }
+
+            $fx = $exchangeRateService->rubToUsd($amountRub);
+
+            if ($fx['usd'] <= 0) {
+                throw new \RuntimeException('Converted USD amount is invalid.');
+            }
+
+            $charge = $flowPayClient->createHostedCharge(
+                amount: $fx['usd'],
+                currency: $flowPaySettings->chargeCurrency(),
+                orderId: $orderNumber,
+                metadata: [
+                    'amount_rub' => $amountRub,
+                    'fx_rate' => $fx['rate'],
+                    'fx_source' => $fx['source'],
+                ],
+            );
+
+            try {
+                OrderPayment::createFlowPayPending(
+                    orderNumber: $orderNumber,
+                    amountRub: $amountRub,
+                    method: $paymentMethod,
+                    fx: $fx,
+                    charge: $charge,
+                );
+            } catch (\Throwable $e) {
+                Log::error('FlowPay charge created but local payment save failed', [
+                    'order' => $orderNumber,
+                    'charge_id' => $charge['id'] ?? null,
+                    'message' => $e->getMessage(),
+                ]);
+
+                throw new \RuntimeException('Не удалось сохранить платёж FlowPay локально.', 0, $e);
+            }
+
+            $hostedUrl = trim((string) ($charge['hosted_url'] ?? ''));
+
+            if ($hostedUrl === '') {
+                throw new \RuntimeException('FlowPay вернул ответ без hosted_url.');
+            }
+
+            return [
+                'hosted_url' => $hostedUrl,
+                'error' => null,
+            ];
+        } catch (\Throwable $e) {
+            Log::error('FlowPay checkout payment failed', [
+                'order' => $orderNumber,
+                'payment_slug' => $paymentMethod->slug,
+                'message' => $e->getMessage(),
+            ]);
+
+            $reason = $e->getMessage();
+            $error = (str_contains($reason, 'FlowPay')
+                    ? $reason
+                    : 'Не удалось создать криптоплатёж FlowPay.')
+                .' Заказ сохранён под номером '.$orderNumber.'.';
+
+            return [
+                'hosted_url' => null,
+                'error' => $error,
+            ];
+        }
     }
 
     private function generateUniqueOrderNumber(): string

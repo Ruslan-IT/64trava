@@ -93,6 +93,9 @@ Route::get('/checkout', [CheckoutController::class, 'index'])->name('checkout.in
 
 Route::post('/checkout', [CheckoutController::class, 'store'])->name('checkout.store');
 
+Route::post('/order/flowpay/retry', [CheckoutController::class, 'retryFlowPay'])
+    ->name('order.flowpay.retry');
+
 Route::get('/order/success', [CheckoutController::class, 'success'])->name('order.success');
 
 Route::get('/order/{orderNumber}/payment', [\App\Http\Controllers\OrderPaymentController::class, 'show'])

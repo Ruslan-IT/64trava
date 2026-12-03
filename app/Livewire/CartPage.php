@@ -190,7 +190,7 @@ class CartPage extends Component
     {
         $variantIds = array_keys($this->cart);
 
-        $variants = ProductVariant::with('product')
+        $variants = ProductVariant::with(['product.brand'])
             ->whereIn('id', $variantIds)
             ->get()
             ->keyBy('id');

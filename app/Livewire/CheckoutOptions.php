@@ -107,12 +107,23 @@ class CheckoutOptions extends Component
         }
 
         $methods = $delivery->paymentMethods;
+        $flowPayReady = app(FlowPaySettingsService::class)->canCreatePayments();
 
-        if (! app(FlowPaySettingsService::class)->canCreatePayments()) {
-            $methods = $methods
-                ->reject(fn (CheckoutPaymentMethod $method) => $method->slug === OrderPayment::METHOD_CRYPTO_FLOWPAY)
-                ->values();
-        }
+        // FlowPay is the active crypto checkout; hide the legacy manual crypto option
+        // so buyers cannot fall through to /order/success thinking they chose FlowPay.
+        $methods = $methods
+            ->reject(function (CheckoutPaymentMethod $method) use ($flowPayReady) {
+                if ($method->slug === OrderPayment::METHOD_CRYPTO_FLOWPAY) {
+                    return ! $flowPayReady;
+                }
+
+                if ($method->slug === 'crypto' && $flowPayReady) {
+                    return true;
+                }
+
+                return false;
+            })
+            ->values();
 
         return $methods;
     }

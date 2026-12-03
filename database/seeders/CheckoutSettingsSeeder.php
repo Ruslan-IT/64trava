@@ -53,7 +53,8 @@ class CheckoutSettingsSeeder extends Seeder
                 'details' => "Доступные валюты:\n• BTC\n• USDT TRC20\n\nАдрес для оплаты будет предоставлен менеджером.",
                 'prepayment_threshold' => null,
                 'prepayment_warning' => null,
-                'is_active' => true,
+                // Manual crypto is replaced by FlowPay hosted checkout when enabled.
+                'is_active' => false,
                 'sort_order' => 3,
             ]
         );

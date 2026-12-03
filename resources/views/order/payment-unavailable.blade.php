@@ -20,9 +20,18 @@
                 </p>
             </div>
 
+            @if(! empty($canRetryFlowPay))
+                <form method="POST" action="{{ route('order.flowpay.retry') }}" class="order-payment__actions">
+                    @csrf
+                    <button type="submit" class="btn btn-primary">
+                        Повторить создание оплаты FlowPay
+                    </button>
+                </form>
+            @endif
+
             <p class="checkout-note">
-                Данные заказа сохранены. Свяжитесь с менеджером и сообщите номер заказа —
-                мы поможем завершить оплату.
+                Данные заказа сохранены. Оплата ещё не подтверждена.
+                Если повтор не помогает — свяжитесь с менеджером и сообщите номер заказа.
             </p>
         </section>
     </div>

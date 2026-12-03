@@ -123,10 +123,82 @@ class FlowPayPaymentTest extends TestCase
             'payment_method' => 'crypto-flowpay',
         ]));
 
-        $response->assertOk();
+        $response->assertStatus(422);
         $response->assertSee('FlowPay');
         $response->assertDontSee(route('order.success', [], false));
+        $this->assertFalse($response->isRedirect());
         $this->assertSame(0, OrderPayment::query()->count());
+        $this->assertNotNull(session('flowpay_retry'));
+    }
+
+    public function test_flowpay_retry_creates_payment_without_new_checkout(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        $method = CheckoutPaymentMethod::query()->where('slug', 'crypto-flowpay')->firstOrFail();
+
+        Http::fake([
+            'https://www.cbr-xml-daily.ru/daily_json.js' => Http::response([
+                'Valute' => [
+                    'USD' => ['Value' => 90.0],
+                ],
+            ], 200),
+            'https://flowpay.network/v1/charges' => Http::response([
+                'id' => 'chg_retry_1',
+                'mode' => 'hosted',
+                'status' => 'pending',
+                'amount' => 16.67,
+                'currency' => 'USD',
+                'hosted_url' => 'https://flowpay.network/pay/chg_retry_1',
+            ], 200),
+        ]);
+
+        session()->put('flowpay_retry', [
+            'order_number' => 'ORD-20261203-120000-777',
+            'amount_rub' => 1500.0,
+            'payment_method_id' => $method->id,
+            'created_at' => now()->timestamp,
+        ]);
+
+        $response = $this->post(route('order.flowpay.retry'));
+
+        $response->assertRedirect('https://flowpay.network/pay/chg_retry_1');
+        $this->assertSame(1, OrderPayment::query()->count());
+        $this->assertNull(session('flowpay_retry'));
+    }
+
+    public function test_second_checkout_after_flowpay_success_does_not_duplicate_order_payment(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        $this->putVariantInCart();
+        $this->mockCheckoutSideEffects();
+
+        Http::fake([
+            'https://www.cbr-xml-daily.ru/daily_json.js' => Http::response([
+                'Valute' => [
+                    'USD' => ['Value' => 90.0],
+                ],
+            ], 200),
+            'https://flowpay.network/v1/charges' => Http::response([
+                'id' => 'chg_once',
+                'mode' => 'hosted',
+                'status' => 'pending',
+                'amount' => 16.67,
+                'currency' => 'USD',
+                'hosted_url' => 'https://flowpay.network/pay/chg_once',
+            ], 200),
+        ]);
+
+        $first = $this->post(route('checkout.store'), $this->validMoscowCourierPayload([
+            'payment_method' => 'crypto-flowpay',
+        ]));
+        $first->assertRedirect('https://flowpay.network/pay/chg_once');
+        $this->assertSame(1, OrderPayment::query()->count());
+
+        $second = $this->post(route('checkout.store'), $this->validMoscowCourierPayload([
+            'payment_method' => 'crypto-flowpay',
+        ]));
+        $second->assertRedirect(route('cart.index'));
+        $this->assertSame(1, OrderPayment::query()->count());
     }
 
     public function test_disabled_flowpay_rejects_checkout_payment_method(): void
