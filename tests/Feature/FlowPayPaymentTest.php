@@ -221,6 +221,81 @@ class FlowPayPaymentTest extends TestCase
         $this->assertSame(0, OrderPayment::query()->count());
     }
 
+    public function test_legacy_crypto_is_rejected_when_flowpay_is_ready(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        CheckoutPaymentMethod::query()->where('slug', 'crypto')->update(['is_active' => true]);
+        $this->putVariantInCart();
+
+        $response = $this->from(route('checkout.index'))->post(route('checkout.store'), $this->validMoscowCourierPayload([
+            'payment_method' => 'crypto',
+        ]));
+
+        $response->assertRedirect();
+        $response->assertSessionHasErrors('payment_method');
+        $this->assertSame(0, OrderPayment::query()->count());
+    }
+
+    public function test_ensure_flowpay_seeder_deactivates_crypto_without_wiping_sbp(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+
+        CheckoutPaymentMethod::query()->where('slug', 'card-sbp')->update([
+            'recipient_name' => 'Prod Recipient',
+            'sbp_phone' => '+79991234567',
+            'card_number' => '4111111111111111',
+            'bank_name' => 'Test Bank',
+        ]);
+        CheckoutPaymentMethod::query()->where('slug', 'crypto')->update(['is_active' => true]);
+
+        $this->seed(\Database\Seeders\EnsureFlowPayCheckoutSeeder::class);
+
+        $crypto = CheckoutPaymentMethod::query()->where('slug', 'crypto')->firstOrFail();
+        $flowPay = CheckoutPaymentMethod::query()->where('slug', 'crypto-flowpay')->firstOrFail();
+        $card = CheckoutPaymentMethod::query()->where('slug', 'card-sbp')->firstOrFail();
+
+        $this->assertFalse($crypto->is_active);
+        $this->assertTrue($flowPay->is_active);
+        $this->assertSame('Prod Recipient', $card->recipient_name);
+        $this->assertSame('+79991234567', $card->sbp_phone);
+        $this->assertSame('4111111111111111', $card->card_number);
+        $this->assertSame('Test Bank', $card->bank_name);
+    }
+
+    public function test_checkout_options_hides_legacy_crypto_when_flowpay_ready(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        CheckoutPaymentMethod::query()->where('slug', 'crypto')->update(['is_active' => true]);
+
+        $component = \Livewire\Livewire::test(\App\Livewire\CheckoutOptions::class)
+            ->set('selectedCityScope', CheckoutCityScope::MOSCOW)
+            ->set('selectedDeliverySlug', 'moscow-courier');
+
+        $slugs = $component->instance()->availablePayments()->pluck('slug')->all();
+
+        $this->assertContains('crypto-flowpay', $slugs);
+        $this->assertNotContains('crypto', $slugs);
+    }
+
+    public function test_cash_still_works_when_flowpay_disabled(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        app(FlowPaySettingsService::class)->update([
+            'is_enabled' => false,
+            'base_url' => 'https://flowpay.network',
+            'api_key' => 'sk_live_test',
+            'webhook_secret' => 'test_webhook_secret',
+        ]);
+        $this->putVariantInCart();
+        $this->mockCheckoutSideEffects();
+
+        $response = $this->post(route('checkout.store'), $this->validMoscowCourierPayload([
+            'payment_method' => 'cash',
+        ]));
+
+        $response->assertRedirect(route('order.success'));
+    }
+
     public function test_settings_secrets_are_encrypted_and_blank_keeps_previous(): void
     {
         $service = app(FlowPaySettingsService::class);

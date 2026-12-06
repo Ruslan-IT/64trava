@@ -71,9 +71,17 @@ class CheckoutSubmission
             ]);
         }
 
-        if ($payment->slug === OrderPayment::METHOD_CRYPTO_FLOWPAY) {
-            $flowPaySettings = app(FlowPaySettingsService::class);
+        $flowPaySettings = app(FlowPaySettingsService::class);
 
+        // Legacy manual crypto must not be accepted while FlowPay hosted checkout is ready.
+        // Do not silently remap slug — reject so the buyer re-selects crypto-flowpay.
+        if ($payment->slug === 'crypto' && $flowPaySettings->canCreatePayments()) {
+            throw ValidationException::withMessages([
+                'payment_method' => 'Способ оплаты «Криптовалюта» устарел. Выберите «Криптовалюта (FlowPay)».',
+            ]);
+        }
+
+        if ($payment->slug === OrderPayment::METHOD_CRYPTO_FLOWPAY) {
             if (! $flowPaySettings->canCreatePayments()) {
                 throw ValidationException::withMessages([
                     'payment_method' => $flowPaySettings->unavailableReason(),

@@ -640,6 +640,7 @@ class CheckoutController extends Controller
             'order' => $orderNumber,
             'payment_slug' => $paymentMethod->slug,
             'flowpay_branch' => $isFlowPayCheckout,
+            'flowpay_ready' => $flowPaySettings->canCreatePayments(),
         ]);
 
         if ($isFlowPayCheckout) {

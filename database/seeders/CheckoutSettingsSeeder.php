@@ -26,23 +26,21 @@ class CheckoutSettingsSeeder extends Seeder
             ]
         );
 
-        $card = CheckoutPaymentMethod::query()->updateOrCreate(
-            ['slug' => 'card-sbp'],
-            [
-                'name' => 'Перевод на карту / СБП',
-                'description' => 'Оплата по номеру карты или по СБП на номер телефона.',
-                'warning_text' => null,
-                'details' => "Переведите точную сумму заказа.\nВ комментарии к переводу укажите номер заказа.\nПосле перевода загрузите чек на странице оплаты.",
-                'recipient_name' => null,
-                'sbp_phone' => null,
-                'card_number' => null,
-                'bank_name' => null,
-                'prepayment_threshold' => null,
-                'prepayment_warning' => null,
-                'is_active' => true,
-                'sort_order' => 2,
-            ]
-        );
+        // Never null-out SBP/card requisites on re-seed — preserve production values.
+        $card = CheckoutPaymentMethod::query()->firstOrNew(['slug' => 'card-sbp']);
+        $card->fill([
+            'name' => 'Перевод на карту / СБП',
+            'description' => 'Оплата по номеру карты или по СБП на номер телефона.',
+            'warning_text' => null,
+            'details' => $card->exists && filled($card->details)
+                ? $card->details
+                : "Переведите точную сумму заказа.\nВ комментарии к переводу укажите номер заказа.\nПосле перевода загрузите чек на странице оплаты.",
+            'prepayment_threshold' => null,
+            'prepayment_warning' => null,
+            'is_active' => true,
+            'sort_order' => 2,
+        ]);
+        $card->save();
 
         $crypto = CheckoutPaymentMethod::query()->updateOrCreate(
             ['slug' => 'crypto'],
