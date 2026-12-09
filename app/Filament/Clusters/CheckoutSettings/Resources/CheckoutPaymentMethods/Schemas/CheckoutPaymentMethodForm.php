@@ -51,7 +51,7 @@ class CheckoutPaymentMethodForm
                                     Textarea::make('details')
                                         ->label('Инструкция / детали оплаты')
                                         ->rows(4)
-                                        ->helperText('Для СБП — инструкция покупателю. Для крипты — валюты и пояснения.')
+                                        ->helperText('Для СБП - инструкция покупателю. Для крипты - валюты и пояснения.')
                                         ->columnSpanFull(),
 
                                     Section::make('Реквизиты перевода (СБП / карта)')

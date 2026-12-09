@@ -109,8 +109,7 @@ class CheckoutOptions extends Component
         $methods = $delivery->paymentMethods;
         $flowPayReady = app(FlowPaySettingsService::class)->canCreatePayments();
 
-        // FlowPay is the active crypto checkout; hide the legacy manual crypto option
-        // so buyers cannot fall through to /order/success thinking they chose FlowPay.
+
         $methods = $methods
             ->reject(function (CheckoutPaymentMethod $method) use ($flowPayReady) {
                 if ($method->slug === OrderPayment::METHOD_CRYPTO_FLOWPAY) {
@@ -158,6 +157,10 @@ class CheckoutOptions extends Component
 
     public function showMetroSection(): bool
     {
+        if (! CheckoutFieldKey::METRO_SECTION_ENABLED) {
+            return false;
+        }
+
         return $this->activeFields()
             ->contains(fn (CheckoutDeliveryField $field) => $field->field_key === CheckoutFieldKey::METRO);
     }
@@ -214,6 +217,14 @@ class CheckoutOptions extends Component
     private function pruneFieldValues(): void
     {
         $keys = $this->activeFields()->pluck('field_key')->all();
+
+        if (! CheckoutFieldKey::METRO_SECTION_ENABLED) {
+            $keys = array_values(array_filter(
+                $keys,
+                fn (string $key): bool => $key !== CheckoutFieldKey::METRO
+            ));
+        }
+
         $kept = [];
 
         foreach ($keys as $key) {

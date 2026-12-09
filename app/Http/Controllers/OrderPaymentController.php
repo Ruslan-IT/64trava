@@ -8,6 +8,9 @@ use App\Support\OrderPaymentStatus;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
+use App\Services\TelegramService;
+use Illuminate\Support\Facades\Log;
+
 class OrderPaymentController extends Controller
 {
     public function show(Request $request, string $orderNumber)
@@ -19,7 +22,7 @@ class OrderPaymentController extends Controller
         return view('order.payment', compact('payment', 'categories', 'token'));
     }
 
-    public function upload(Request $request, string $orderNumber)
+    public function upload(Request $request, string $orderNumber,  TelegramService $telegramService)
     {
         $payment = $this->authorizePayment($request, $orderNumber);
 
@@ -63,7 +66,70 @@ class OrderPaymentController extends Controller
             ]);
         }
 
+        //Сохранение чека
         $payment->storeReceipt($request->file('receipt'));
+
+        //Формируем сообщение
+        $telegramMessage = $payment->receiptUploadedTelegramMessage();
+
+
+
+        try {
+            $telegramResult = $telegramService->sendMessage($telegramMessage);
+
+            $telegramResponse = json_decode($telegramResult['body'], true);
+
+            if(($telegramResponse['ok'] ?? false) !== true) {
+                Log::channel('telegram')->error('Telegram не подтвердил отправку сообщения', [
+                    'order_number' => $payment->order_number,
+                    'message' => $telegramResponse['description'] ?? 'Неизвестная ошибка',
+                ]);
+
+            }
+
+        }
+        catch (\Throwable $exception) {
+            Log::channel('telegram')->error('Не удалось отправить уведомление о загрузке чека в Telegram',[
+                'order_number' => $payment->order_number,
+                'exception' => $exception->getMessage(),
+            ]);
+        }
+
+        $receiptPath = $payment->receiptAbsolutePath();
+
+        if ($receiptPath !== null) {
+
+            $messageDocument  = "Чек к заказу № * $payment->order_number";
+
+            try {
+                $telegramResultDocument = $telegramService->sendDocument($receiptPath, $messageDocument);
+
+                $telegramResponseDocument = json_decode($telegramResultDocument['body'], true);
+
+                if(($telegramResponseDocument['ok'] ?? false) !== true) {
+                    Log::channel('telegram')->error('Telegram не подтвердил отправку чека', [
+                        'order_number' => $payment->order_number,
+                        'message' => $telegramResponseDocument['description'] ?? 'Неизвестная ошибка - отправки чека',
+                    ]);
+
+                }
+
+            }
+            catch (\Throwable $exception) {
+                Log::channel('telegram')->error('Отправка документа не удалась', [
+                    'order_number' => $payment->order_number,
+                    'exception' => $exception->getMessage()]);
+            }
+        }
+
+
+
+
+
+
+
+
+
 
         return redirect()
             ->route('order.payment', [

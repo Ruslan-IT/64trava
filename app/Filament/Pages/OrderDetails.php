@@ -9,6 +9,8 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use App\Services\OrderPaymentActionService;
+
 
 class OrderDetails extends Page
 {
@@ -47,16 +49,15 @@ class OrderDetails extends Page
         return OrderPayment::query()->find($this->orderPaymentId);
     }
 
-    public function confirmPayment(): void
+    public function confirmPayment(OrderPaymentActionService $service): void
     {
         $payment = $this->orderPayment;
-
-        abort_unless($payment && $payment->canBeConfirmed(), 403);
+        abort_unless($payment, 404);
 
         $admin = auth()->user();
         abort_unless($admin !== null, 403);
 
-        $payment->markPaid($admin);
+        $service->confirm($payment, $admin);
         $this->syncOrderPayment($payment->order_number);
 
         Notification::make()
@@ -65,11 +66,10 @@ class OrderDetails extends Page
             ->send();
     }
 
-    public function rejectPayment(): void
+    public function rejectPayment(OrderPaymentActionService $service): void
     {
         $payment = $this->orderPayment;
-
-        abort_unless($payment && $payment->canBeRejected(), 403);
+        abort_unless($payment, 404);
 
         $this->validate([
             'rejectionReason' => ['required', 'string', 'max:1000'],
@@ -77,7 +77,7 @@ class OrderDetails extends Page
             'rejectionReason.required' => 'Укажите причину отклонения.',
         ]);
 
-        $payment->markRejected($this->rejectionReason);
+        $service->reject($payment, $this->rejectionReason);
         $this->rejectionReason = '';
         $this->syncOrderPayment($payment->order_number);
 
@@ -120,4 +120,10 @@ class OrderDetails extends Page
 
         $this->orderPaymentId = $payment?->id;
     }
+
+    public function boot(OrderPaymentActionService $service): void
+    {
+        // Пока ничего не добавляй
+    }
+
 }

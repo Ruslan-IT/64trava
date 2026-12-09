@@ -109,6 +109,33 @@ class CheckoutStoreTest extends TestCase
         $this->assertStringContainsString('м. Киевская', session('order_success')['address']);
     }
 
+    public function test_store_accepts_moscow_courier_without_metro(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        $this->putVariantInCart();
+        $this->mockCheckoutSideEffects();
+
+        $response = $this->post(route('checkout.store'), [
+            'name' => 'Иван',
+            'city_scope' => CheckoutCityScope::MOSCOW,
+            'delivery' => 'moscow-courier',
+            'payment_method' => 'cash',
+            'fields' => [
+                'telegram' => '@ivan',
+                'phone' => '',
+                'address' => 'ул. Тверская, 1',
+                'delivery_date' => '2026-12-10',
+                'comment' => 'Без метро',
+            ],
+        ]);
+
+        $response->assertRedirect(route('order.success'));
+        $response->assertSessionDoesntHaveErrors();
+        $this->assertNotEmpty(session('order_success'));
+        $this->assertSame('ул. Тверская, 1', session('order_success')['address']);
+        $this->assertStringNotContainsString('м. ', (string) session('order_success')['address']);
+    }
+
     public function test_store_accepts_russian_post_order(): void
     {
         $this->seed(CheckoutSettingsSeeder::class);

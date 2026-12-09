@@ -177,6 +177,12 @@ class OrderPayment extends Model
                 'method_name' => $method->name,
                 'provider' => self::PROVIDER_FLOWPAY,
                 'flowpay_mode' => $charge['mode'] ?? 'hosted',
+                'amount_rub' => $amountRub,
+                'amount_usd' => (float) ($charge['amount'] ?? $fx['usd'] ?? null),
+                'fx_base_rate' => $fx['base_rate'] ?? $fx['rate'],
+                'fx_markup_percent' => $fx['markup_percent'] ?? 0,
+                'fx_effective_rate' => $fx['rate'],
+                'fx_mode' => $fx['mode'] ?? null,
             ],
         ]);
     }
@@ -277,5 +283,61 @@ class OrderPayment extends Model
             'paid_at' => null,
             'confirmed_by' => null,
         ])->save();
+    }
+
+    public function paymentMethodLabel(?string $paymentMethod): string
+    {
+        if($paymentMethod !== null){
+
+            if($paymentMethod === 'card-sbp'){
+                $paymentMethod = 'Перевод на карту СБП';
+            }
+            elseif($paymentMethod === 'crypto-flowpay'){
+                $paymentMethod = 'Перевод криптовалютой';
+            }
+            else{
+                $paymentMethod = 'Новый метод оплаты?';
+            }
+
+        }
+        else{
+            $paymentMethod = 'Метод оплаты не определен';
+        }
+
+        return $paymentMethod;
+
+    }
+
+
+    public function receiptUploadedTelegramMessage(): string
+    {
+        $orderNumber = $this->order_number; //номер заказа
+        $amountLabel = number_format((float) $this->amount, 2, ',', ' '); //отформатированная сумма
+
+        $paymentMethodLabel = $this->paymentMethodLabel($this->payment_method);  //понятное название способа оплаты.
+        $uploadedAt = $this->receipt_uploaded_at?->format('d.m.Y H:i'); //время загрузки чека.
+        $statusLabel = $this->statusLabel();  //название статуса
+
+
+        $message = "Загружен новый чек СБП \n";
+        $message .= "Заказ: $orderNumber\n";
+        $message .= "Сумма: $amountLabel\n";
+        $message .= "Способ оплаты: $paymentMethodLabel\n";
+        $message .= "Дата загрузки: $uploadedAt\n";
+        $message .= "Статус: $statusLabel\n";
+
+        return $message;
+    }
+
+
+    //получение абсолютного путь
+    public function receiptAbsolutePath(): ?string
+    {
+
+        if(!$this->receipt_path){
+            return null;
+        }
+
+        return Storage::disk('local')->path($this->receipt_path);
     }
 }

@@ -140,6 +140,7 @@
     </section>
 
 
+    {{-- Metro section + Leaflet temporarily disabled via CheckoutFieldKey::METRO_SECTION_ENABLED --}}
     @if($showMetroSection && $metroField)
         <!-- Станция метро -->
         <section class="metro-section">
@@ -184,128 +185,128 @@
             ></div>
 
         </section>
-    @endif
 
-    @assets
-        <link
-            rel="stylesheet"
-            href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
-        >
-        <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-    @endassets
+        @assets
+            <link
+                rel="stylesheet"
+                href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+            >
+            <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+        @endassets
 
-    @script
-    <script>
-        (() => {
-            const CITY_LOCATIONS = {
-                moscow: { lat: 55.7558, lng: 37.6173, zoom: 11 },
-                'saint-petersburg': { lat: 59.9343, lng: 30.3351, zoom: 11 },
-            };
+        @script
+        <script>
+            (() => {
+                const CITY_LOCATIONS = {
+                    moscow: { lat: 55.7558, lng: 37.6173, zoom: 11 },
+                    'saint-petersburg': { lat: 59.9343, lng: 30.3351, zoom: 11 },
+                };
 
-            let map = null;
-            let mapElement = null;
+                let map = null;
+                let mapElement = null;
 
-            const resolveCity = (payload) => {
-                if (typeof payload === 'string') {
-                    return payload;
-                }
-
-                if (payload && typeof payload === 'object') {
-                    if (typeof payload.city === 'string') {
-                        return payload.city;
+                const resolveCity = (payload) => {
+                    if (typeof payload === 'string') {
+                        return payload;
                     }
 
-                    if (Array.isArray(payload) && payload[0] && typeof payload[0].city === 'string') {
-                        return payload[0].city;
+                    if (payload && typeof payload === 'object') {
+                        if (typeof payload.city === 'string') {
+                            return payload.city;
+                        }
+
+                        if (Array.isArray(payload) && payload[0] && typeof payload[0].city === 'string') {
+                            return payload[0].city;
+                        }
                     }
-                }
 
-                return $wire.selectedCityScope;
-            };
+                    return $wire.selectedCityScope;
+                };
 
-            const destroyMap = () => {
-                if (! map) {
-                    return;
-                }
+                const destroyMap = () => {
+                    if (! map) {
+                        return;
+                    }
 
-                map.remove();
-                map = null;
-                mapElement = null;
-            };
+                    map.remove();
+                    map = null;
+                    mapElement = null;
+                };
 
-            const ensureMap = (city) => {
-                if (! window.L) {
-                    return;
-                }
+                const ensureMap = (city) => {
+                    if (! window.L) {
+                        return;
+                    }
 
-                const element = document.getElementById('checkout-leaflet-map');
+                    const element = document.getElementById('checkout-leaflet-map');
 
-                if (! element) {
-                    destroyMap();
+                    if (! element) {
+                        destroyMap();
 
-                    return;
-                }
+                        return;
+                    }
 
-                const location = CITY_LOCATIONS[city];
+                    const location = CITY_LOCATIONS[city];
 
-                if (! location) {
-                    return;
-                }
+                    if (! location) {
+                        return;
+                    }
 
-                if (map && mapElement === element) {
-                    map.setView([location.lat, location.lng], location.zoom, { animate: true });
-                    map.invalidateSize();
-
-                    return;
-                }
-
-                destroyMap();
-
-                mapElement = element;
-                map = window.L.map(element, {
-                    scrollWheelZoom: false,
-                }).setView([location.lat, location.lng], location.zoom);
-
-                window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-                    maxZoom: 19,
-                }).addTo(map);
-
-                setTimeout(() => {
-                    if (map) {
+                    if (map && mapElement === element) {
+                        map.setView([location.lat, location.lng], location.zoom, { animate: true });
                         map.invalidateSize();
+
+                        return;
                     }
-                }, 50);
-            };
 
-            $wire.on('checkout-city-changed', (payload) => {
-                ensureMap(resolveCity(payload));
-            });
-
-            Livewire.hook('morph.updated', () => {
-                const element = document.getElementById('checkout-leaflet-map');
-
-                if (! element) {
                     destroyMap();
 
-                    return;
-                }
+                    mapElement = element;
+                    map = window.L.map(element, {
+                        scrollWheelZoom: false,
+                    }).setView([location.lat, location.lng], location.zoom);
 
-                if (map && mapElement === element) {
-                    map.invalidateSize();
+                    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+                        maxZoom: 19,
+                    }).addTo(map);
 
-                    return;
-                }
+                    setTimeout(() => {
+                        if (map) {
+                            map.invalidateSize();
+                        }
+                    }, 50);
+                };
 
-                ensureMap($wire.selectedCityScope);
-            });
+                $wire.on('checkout-city-changed', (payload) => {
+                    ensureMap(resolveCity(payload));
+                });
 
-            queueMicrotask(() => {
-                ensureMap($wire.selectedCityScope);
-            });
-        })();
-    </script>
-    @endscript
+                Livewire.hook('morph.updated', () => {
+                    const element = document.getElementById('checkout-leaflet-map');
+
+                    if (! element) {
+                        destroyMap();
+
+                        return;
+                    }
+
+                    if (map && mapElement === element) {
+                        map.invalidateSize();
+
+                        return;
+                    }
+
+                    ensureMap($wire.selectedCityScope);
+                });
+
+                queueMicrotask(() => {
+                    ensureMap($wire.selectedCityScope);
+                });
+            })();
+        </script>
+        @endscript
+    @endif
 
 
     <!-- Способ оплаты -->
@@ -325,6 +326,14 @@
         <div class="payment-grid">
 
             @forelse($availablePayments as $paymentMethod)
+
+                @php
+
+                //dd($availablePayments)
+
+                @endphp
+
+
                 <label class="payment-card {{ $selectedPaymentSlug === $paymentMethod->slug ? 'is-selected' : '' }}">
 
                     <input

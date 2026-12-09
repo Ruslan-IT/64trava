@@ -65,10 +65,25 @@ class CheckoutOptionsCityScopeTest extends TestCase
     {
         $this->seed(CheckoutSettingsSeeder::class);
 
-        Livewire::test(CheckoutOptions::class)
+        $component = Livewire::test(CheckoutOptions::class)
             ->set('selectedCityScope', CheckoutCityScope::MOSCOW)
-            ->set('selectedDeliverySlug', 'moscow-courier')
-            ->assertSee('Станция метро')
+            ->set('selectedDeliverySlug', 'moscow-courier');
+
+        // Metro UI is temporarily disabled (CheckoutFieldKey::METRO_SECTION_ENABLED).
+        if (\App\Support\CheckoutFieldKey::METRO_SECTION_ENABLED) {
+            $component
+                ->assertSee('Станция метро')
+                ->assertSeeHtml('name="fields[metro]"')
+                ->assertSeeHtml('id="checkout-leaflet-map"');
+        } else {
+            $component
+                ->assertDontSee('Станция метро')
+                ->assertDontSeeHtml('name="fields[metro]"')
+                ->assertDontSeeHtml('id="checkout-leaflet-map"')
+                ->assertDontSeeHtml('leaflet.min.js');
+        }
+
+        $component
             ->assertSee('Telegram')
             ->assertSee('Дата доставки')
             ->set('selectedDeliverySlug', 'russian-post')

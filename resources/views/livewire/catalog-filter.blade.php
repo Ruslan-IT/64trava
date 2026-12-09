@@ -1053,17 +1053,54 @@
             </div>
 
             @if ($products->lastPage() > 1)
-                <div class="products-pagination">
-                    @foreach ($products->getUrlRange(1, $products->lastPage()) as $page => $url)
-                        <button
-                            type="button"
-                            wire:click="gotoPage({{ $page }})"
-                            class="pagination-button {{ $products->currentPage() === $page ? 'active' : '' }}"
-                        >
-                            {{ $page }}
-                        </button>
-                    @endforeach
-                </div>
+                @php
+                    $currentPage = $products->currentPage();
+                    $lastPage = $products->lastPage();
+                @endphp
+
+                <nav class="products-pagination" aria-label="Пагинация каталога">
+                    <button
+                        type="button"
+                        class="pagination-button pagination-button--nav {{ $currentPage <= 1 ? 'disabled' : '' }}"
+                        wire:click="previousPage"
+                        @disabled($currentPage <= 1)
+                        aria-label="Предыдущая страница"
+                    >
+                        Назад
+                    </button>
+
+                    <div class="products-pagination__pages" aria-hidden="false">
+                        @foreach ($paginationElements as $element)
+                            @if ($element === null)
+                                <span class="pagination-ellipsis" aria-hidden="true">…</span>
+                            @else
+                                <button
+                                    type="button"
+                                    wire:click="gotoPage({{ $element }})"
+                                    class="pagination-button pagination-button--page {{ $currentPage === $element ? 'active' : '' }}"
+                                    @if ($currentPage === $element) aria-current="page" @endif
+                                    aria-label="Страница {{ $element }}"
+                                >
+                                    {{ $element }}
+                                </button>
+                            @endif
+                        @endforeach
+                    </div>
+
+                    <span class="products-pagination__status" aria-live="polite">
+                        {{ $currentPage }} / {{ $lastPage }}
+                    </span>
+
+                    <button
+                        type="button"
+                        class="pagination-button pagination-button--nav {{ $currentPage >= $lastPage ? 'disabled' : '' }}"
+                        wire:click="nextPage"
+                        @disabled($currentPage >= $lastPage)
+                        aria-label="Следующая страница"
+                    >
+                        Вперёд
+                    </button>
+                </nav>
             @endif
 
 

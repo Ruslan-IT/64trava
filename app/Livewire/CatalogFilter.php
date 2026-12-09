@@ -425,6 +425,10 @@ class CatalogFilter extends Component
 
         return view('livewire.catalog-filter', [
             'products' => $products,
+            'paginationElements' => $this->paginationElements(
+                $products->currentPage(),
+                $products->lastPage(),
+            ),
             'seedTypeCounts' => $facets['seedTypeCounts'],
             'genotypeCounts' => $facets['genotypeCounts'],
             'cbdCount' => $facets['cbdCount'],
@@ -442,6 +446,43 @@ class CatalogFilter extends Component
             'brandSubcategory' => $this->brandSubcategory,
             'catalogInfo' => $this->catalogInfo,
         ]);
+    }
+
+    /**
+     * Compact page list for catalog pagination: ints are page buttons, null is an ellipsis.
+     *
+     * @return list<int|null>
+     */
+    public function paginationElements(int $currentPage, int $lastPage, int $onEachSide = 2): array
+    {
+        if ($lastPage <= 1) {
+            return [];
+        }
+
+        if ($lastPage <= ($onEachSide * 2) + 5) {
+            return range(1, $lastPage);
+        }
+
+        $windowStart = max(2, $currentPage - $onEachSide);
+        $windowEnd = min($lastPage - 1, $currentPage + $onEachSide);
+
+        $elements = [1];
+
+        if ($windowStart > 2) {
+            $elements[] = null;
+        }
+
+        for ($page = $windowStart; $page <= $windowEnd; $page++) {
+            $elements[] = $page;
+        }
+
+        if ($windowEnd < $lastPage - 1) {
+            $elements[] = null;
+        }
+
+        $elements[] = $lastPage;
+
+        return $elements;
     }
 
     public static function forgetFacetCache(): void

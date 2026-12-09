@@ -131,6 +131,88 @@ class FlowPayPaymentTest extends TestCase
         $this->assertNotNull(session('flowpay_retry'));
     }
 
+    public function test_exchange_rate_failure_shows_fx_error_not_generic_flowpay(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        $this->putVariantInCart();
+        $this->mockCheckoutSideEffects();
+
+        config([
+            'exchange.attempts' => 1,
+            'exchange.retry_sleep_ms' => 0,
+            'exchange.storage_relative' => 'exchange/phpunit_missing_usd.json',
+        ]);
+
+        $missing = storage_path('app/exchange/phpunit_missing_usd.json');
+        if (is_file($missing)) {
+            unlink($missing);
+        }
+
+        Http::fake([
+            'https://www.cbr-xml-daily.ru/daily_json.js' => Http::response('down', 503),
+            'https://flowpay.network/v1/charges' => Http::response(['id' => 'should-not-call'], 200),
+        ]);
+
+        $response = $this->post(route('checkout.store'), $this->validMoscowCourierPayload([
+            'payment_method' => 'crypto-flowpay',
+        ]));
+
+        $response->assertStatus(422);
+        $response->assertSee('курс валют');
+        $response->assertDontSee(route('order.success', [], false));
+        $this->assertSame(0, OrderPayment::query()->count());
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/v1/charges'));
+    }
+
+    public function test_checkout_uses_cached_rate_when_cbr_is_down(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        $this->putVariantInCart();
+        $this->mockCheckoutSideEffects();
+
+        $relative = 'exchange/phpunit_cached_usd.json';
+        config([
+            'exchange.attempts' => 1,
+            'exchange.retry_sleep_ms' => 0,
+            'exchange.max_stale_hours' => 48,
+            'exchange.storage_relative' => $relative,
+        ]);
+
+        $path = storage_path('app/'.$relative);
+        if (! is_dir(dirname($path))) {
+            mkdir(dirname($path), 0755, true);
+        }
+        file_put_contents($path, json_encode([
+            'rate' => 90.0,
+            'source' => 'cbr-xml-daily.ru',
+            'fetched_at' => now()->subHour()->toIso8601String(),
+        ], JSON_THROW_ON_ERROR));
+
+        Http::fake([
+            'https://www.cbr-xml-daily.ru/daily_json.js' => Http::response('down', 503),
+            'https://flowpay.network/v1/charges' => Http::response([
+                'id' => 'chg_cached_fx',
+                'mode' => 'hosted',
+                'status' => 'pending',
+                'amount' => 16.67,
+                'currency' => 'USD',
+                'hosted_url' => 'https://flowpay.network/pay/chg_cached_fx',
+            ], 200),
+        ]);
+
+        $response = $this->post(route('checkout.store'), $this->validMoscowCourierPayload([
+            'payment_method' => 'crypto-flowpay',
+        ]));
+
+        $response->assertRedirect('https://flowpay.network/pay/chg_cached_fx');
+        $payment = OrderPayment::query()->first();
+        $this->assertNotNull($payment);
+        $this->assertSame(90.0, (float) $payment->fx_rate);
+        $this->assertStringContainsString('cached', (string) $payment->fx_source);
+
+        @unlink($path);
+    }
+
     public function test_flowpay_retry_creates_payment_without_new_checkout(): void
     {
         $this->seed(CheckoutSettingsSeeder::class);

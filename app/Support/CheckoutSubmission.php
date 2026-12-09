@@ -156,6 +156,13 @@ class CheckoutSubmission
                 continue;
             }
 
+            // Metro UI is temporarily hidden — never require it while the section is disabled.
+            if ($field->field_key === CheckoutFieldKey::METRO && ! CheckoutFieldKey::METRO_SECTION_ENABLED) {
+                $rules[$key] = ['nullable', 'string', 'max:500'];
+
+                continue;
+            }
+
             $rules[$key] = [
                 $field->is_required ? 'required' : 'nullable',
                 'string',

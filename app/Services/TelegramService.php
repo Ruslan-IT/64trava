@@ -9,15 +9,20 @@ class TelegramService
     /**
      * Отправить текстовое сообщение.
      */
-    public function sendMessage(string $message, ?string $chatId = null): array
+    public function sendMessage(string $message, ?string $chatId = null, ?array $replyMarkup = null): array
     {
-        $response = Http::timeout(10)->post(
-            $this->apiUrl('sendMessage'),
-            [
-                'chat_id' => $chatId ?: config('services.telegram.manager_chat_id'),
-                'text' => $message,
-            ]
-        );
+
+        $data = [
+            'chat_id' => $chatId ?: config('services.telegram.manager_chat_id'),
+            'text' => $message,
+        ];
+
+        if ($replyMarkup !== null) {
+            $data['reply_markup'] = $replyMarkup;
+
+        }
+
+        $response = Http::timeout(10)->post($this->apiUrl('sendMessage'), $data);
 
         return [
             'status' => $response->status(),
@@ -159,4 +164,17 @@ class TelegramService
     {
         return 'https://api.telegram.org/file/bot'.config('services.telegram.bot_token').'/'.$path;
     }
+
+    // Ответ Telegram на нажатие кнопки
+    public function answerCallbackQuery(string $callbackQueryId, string $text): array
+    {
+
+    }
+
+    // Изменение или удаление клавиатуры сообщения
+    public function editMessageReplyMarkup(string $chatId, int $messageId, ?array $replyMarkup = null): array {
+
+    }
+
+
 }

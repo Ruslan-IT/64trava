@@ -14,6 +14,12 @@ class CheckoutFieldKey
 
     public const METRO = 'metro';
 
+    /**
+     * Temporary kill-switch for the checkout metro section + Leaflet map.
+     * Set to true to restore the UI and required validation from delivery field settings.
+     */
+    public const METRO_SECTION_ENABLED = false;
+
     public const ADDRESS = 'address';
 
     public const DELIVERY_DATE = 'delivery_date';

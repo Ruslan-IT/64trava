@@ -94,7 +94,13 @@ class CheckoutDeliveryMethodForm
                                 ->schema([
                                     CheckboxList::make('paymentMethods')
                                         ->label('Способы оплаты')
-                                        ->relationship(titleAttribute: 'name')
+                                        ->relationship(
+                                            titleAttribute: 'name',
+                                            modifyQueryUsing: fn ($query) => $query
+                                                ->where('checkout_payment_methods.is_active', true)
+                                                ->orderBy('checkout_payment_methods.sort_order')
+                                                ->orderBy('checkout_payment_methods.id'),
+                                        )
                                         ->columns(1)
                                         ->bulkToggleable()
                                         ->searchable(),

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\ExchangeRateException;
 use App\Models\Category;
 use App\Models\CheckoutPaymentMethod;
 use App\Models\OrderPayment;
@@ -841,16 +842,19 @@ class CheckoutController extends Controller
                 throw new \RuntimeException('Converted USD amount is invalid.');
             }
 
-            $charge = $flowPayClient->createHostedCharge(
-                amount: $fx['usd'],
-                currency: $flowPaySettings->chargeCurrency(),
-                orderId: $orderNumber,
-                metadata: [
-                    'amount_rub' => $amountRub,
-                    'fx_rate' => $fx['rate'],
-                    'fx_source' => $fx['source'],
-                ],
-            );
+                $charge = $flowPayClient->createHostedCharge(
+                    amount: $fx['usd'],
+                    currency: $flowPaySettings->chargeCurrency(),
+                    orderId: $orderNumber,
+                    metadata: [
+                        'amount_rub' => $amountRub,
+                        'fx_rate' => $fx['rate'],
+                        'fx_base_rate' => $fx['base_rate'] ?? $fx['rate'],
+                        'fx_markup_percent' => $fx['markup_percent'] ?? 0,
+                        'fx_source' => $fx['source'],
+                        'fx_mode' => $fx['mode'] ?? null,
+                    ],
+                );
 
             try {
                 OrderPayment::createFlowPayPending(
@@ -873,21 +877,39 @@ class CheckoutController extends Controller
             $hostedUrl = trim((string) ($charge['hosted_url'] ?? ''));
 
             if ($hostedUrl === '') {
-                throw new \RuntimeException('FlowPay вернул ответ без hosted_url.');
+                Log::error('FlowPay create charge returned invalid payload', [
+                    'order' => $orderNumber,
+                    'charge_id' => $charge['id'] ?? null,
+                ]);
+
+                throw new \RuntimeException('FlowPay вернул некорректный ответ без страницы оплаты.');
             }
 
             return [
                 'hosted_url' => $hostedUrl,
                 'error' => null,
             ];
-        } catch (\Throwable $e) {
-            Log::error('FlowPay checkout payment failed', [
+        } catch (ExchangeRateException $e) {
+            Log::error('FlowPay checkout blocked by exchange rate', [
                 'order' => $orderNumber,
                 'payment_slug' => $paymentMethod->slug,
+                'code' => $e->getCode(),
                 'message' => $e->getMessage(),
             ]);
 
+            return [
+                'hosted_url' => null,
+                'error' => $e->getMessage().' Заказ сохранён под номером '.$orderNumber.'.',
+            ];
+        } catch (\Throwable $e) {
             $reason = $e->getMessage();
+
+            Log::error('FlowPay checkout payment failed', [
+                'order' => $orderNumber,
+                'payment_slug' => $paymentMethod->slug,
+                'message' => $reason,
+            ]);
+
             $error = (str_contains($reason, 'FlowPay')
                     ? $reason
                     : 'Не удалось создать криптоплатёж FlowPay.')

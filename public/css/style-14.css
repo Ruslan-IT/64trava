@@ -2041,6 +2041,38 @@ input, button {
     margin-top: 20px;
 }
 
+/* Catalog list pagination only (not product variant chips). */
+nav.products-pagination {
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+
+nav.products-pagination .products-pagination__pages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+nav.products-pagination .products-pagination__status {
+    display: none;
+    min-width: 4.5em;
+    color: #333;
+    font-family: 'Inter', sans-serif;
+    font-size: 14px;
+    text-align: center;
+    white-space: nowrap;
+}
+
 .product-variant-wrapper {
     display: flex;
     flex-direction: column;
@@ -2048,9 +2080,11 @@ input, button {
     gap: 4px;
 }
 
-.pagination-button.disabled {
+.pagination-button.disabled,
+.pagination-button:disabled {
     opacity: 0.4;
     cursor: not-allowed;
+    pointer-events: none;
 }
 
 .variant-out-of-stock {
@@ -2072,6 +2106,7 @@ input, button {
     box-sizing: border-box;
 
     border: 1px solid #ddd;
+    background: #fff;
 
     color: #000;
 
@@ -2080,6 +2115,8 @@ input, button {
     font-family: 'Inter', sans-serif;
     font-size: 16px;
 
+    cursor: pointer;
+
     transition:
         background 0.2s ease,
         color 0.2s ease,
@@ -2087,6 +2124,33 @@ input, button {
     border-radius: 5px;
 }
 
+nav.products-pagination .pagination-button {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 auto;
+    padding: 0;
+    font-size: 14px;
+    line-height: 1;
+}
+
+nav.products-pagination .pagination-button--nav {
+    width: auto;
+    min-width: 40px;
+    padding: 0 12px;
+}
+
+nav.products-pagination .pagination-ellipsis {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 40px;
+    color: #777;
+    font-family: 'Inter', sans-serif;
+    font-size: 14px;
+    line-height: 1;
+    user-select: none;
+}
 
 .pagination-button:hover,
 .pagination-button.active {
@@ -2096,14 +2160,67 @@ input, button {
     color: #fff;
 }
 
+.pagination-button:hover:disabled,
+.pagination-button:hover.disabled,
+.pagination-button:disabled:hover {
+    background: #fff;
+    border-color: #ddd;
+    color: #000;
+}
+
+nav.products-pagination .pagination-button:focus-visible {
+    outline: 2px solid #4f8f42;
+    outline-offset: 2px;
+}
 
 @media (max-width: 1199px) {
+    nav.products-pagination {
+        gap: 6px;
+    }
 
+    nav.products-pagination .products-pagination__pages {
+        gap: 6px;
+    }
 
+    nav.products-pagination .pagination-button {
+        width: 36px;
+        height: 36px;
+        font-size: 13px;
+    }
+
+    nav.products-pagination .pagination-button--nav {
+        padding: 0 10px;
+    }
+
+    nav.products-pagination .pagination-ellipsis {
+        height: 36px;
+        min-width: 18px;
+    }
 }
 
 
 @media (max-width: 768px) {
+    nav.products-pagination {
+        gap: 10px;
+        flex-wrap: nowrap;
+    }
+
+    nav.products-pagination .products-pagination__pages {
+        display: none;
+    }
+
+    nav.products-pagination .products-pagination__status {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    nav.products-pagination .pagination-button--nav {
+        flex: 1 1 auto;
+        max-width: 140px;
+        height: 40px;
+        font-size: 14px;
+    }
 
     .products-section {
         padding: 25px 0;
@@ -4341,16 +4458,26 @@ input, button {
 .catalog-layout {
     display: flex;
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
 }
 
 
 .catalog-filter {
     width: 25%;
+    flex: 0 0 25%;
+    min-width: 0;
+    box-sizing: border-box;
 }
 
 .catalog-content {
     width: 75%;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 100%;
     margin: 0 0 0 20px;
+    box-sizing: border-box;
 }
 
 .filter-group-header {
@@ -5077,6 +5204,9 @@ input, button {
     display: flex;
     gap: 40px;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
 }
 
 .catalog-filter {
@@ -5088,6 +5218,14 @@ input, button {
 .catalog-products {
     width: 100%;
     min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.products-grid-catalog {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
 }
 
 .catalog-products-settings {
