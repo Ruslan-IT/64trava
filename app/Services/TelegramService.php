@@ -33,7 +33,7 @@ class TelegramService
     /**
      * Отправить файл.
      */
-    public function sendDocument(string $filePath, ?string $caption = null): array
+    public function sendDocument(string $filePath, ?string $caption = null, ?array $replyMarkup = null): array
     {
         if (!file_exists($filePath)) {
             return [
@@ -49,13 +49,19 @@ class TelegramService
                 basename($filePath)
             );
 
+
+        $data = [
+            'chat_id' => config('services.telegram.manager_chat_id'),
+            'caption' => $caption,
+        ];
+
+        if ($replyMarkup !== null) {
+            $data['reply_markup'] = json_encode($replyMarkup);
+        }
+
+
         $response = $request->post(
-            'https://api.telegram.org/bot' . config('services.telegram.bot_token') . '/sendDocument',
-            [
-                'chat_id' => config('services.telegram.manager_chat_id'),
-                'caption' => $caption,
-            ]
-        );
+            'https://api.telegram.org/bot' . config('services.telegram.bot_token') . '/sendDocument', $data);
 
         return [
             'status' => $response->status(),

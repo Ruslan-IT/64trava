@@ -96,42 +96,13 @@ class OrderPaymentController extends Controller
             ]
         ];
 
-        $telegramService->sendMessage($telegramMessage, null, $replyMarkup);
-
-
-
-
-
-
-        try {
-            $telegramResult = $telegramService->sendMessage($telegramMessage);
-
-            $telegramResponse = json_decode($telegramResult['body'], true);
-
-            if(($telegramResponse['ok'] ?? false) !== true) {
-                Log::channel('telegram')->error('Telegram не подтвердил отправку сообщения', [
-                    'order_number' => $payment->order_number,
-                    'message' => $telegramResponse['description'] ?? 'Неизвестная ошибка',
-                ]);
-
-            }
-
-        }
-        catch (\Throwable $exception) {
-            Log::channel('telegram')->error('Не удалось отправить уведомление о загрузке чека в Telegram',[
-                'order_number' => $payment->order_number,
-                'exception' => $exception->getMessage(),
-            ]);
-        }
 
         $receiptPath = $payment->receiptAbsolutePath();
 
         if ($receiptPath !== null) {
 
-            $messageDocument  = "Чек к заказу № * $payment->order_number";
-
             try {
-                $telegramResultDocument = $telegramService->sendDocument($receiptPath, $messageDocument);
+                $telegramResultDocument = $telegramService->sendDocument($receiptPath, $telegramMessage, $replyMarkup);
 
                 $telegramResponseDocument = json_decode($telegramResultDocument['body'], true);
 
@@ -150,14 +121,6 @@ class OrderPaymentController extends Controller
                     'exception' => $exception->getMessage()]);
             }
         }
-
-
-
-
-
-
-
-
 
 
         return redirect()
