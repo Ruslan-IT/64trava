@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 class OrderPaymentActionService
 {
 
-    public function confirm(OrderPayment $payment, User $admin): void
+    public function confirm(OrderPayment $payment, ?User $admin = null): void
     {
 
 

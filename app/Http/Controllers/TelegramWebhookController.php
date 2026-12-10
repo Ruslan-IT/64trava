@@ -3,22 +3,91 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\ImportProductsFromExcelJob;
+use App\Models\OrderPayment;
 use App\Services\TelegramService;
+use App\Services\OrderPaymentActionService;
+
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class TelegramWebhookController
 {
-    public function __invoke(Request $request, TelegramService $telegram): Response
+    public function __invoke(Request $request, TelegramService $telegram, OrderPaymentActionService $orderPaymentActionService): Response
     {
         $secret = (string) config('services.telegram.webhook_secret');
 
         if ($secret !== '' && $request->header('X-Telegram-Bot-Api-Secret-Token') !== $secret) {
             abort(403);
         }
+
+        if(is_array($request->callback_query)){
+            $id = $request->callback_query['id'] ?? null;
+            $data =	$request->callback_query['data'] ?? null;
+            $userId = $request->callback_query['from']['id'] ?? null;
+            $chatId = $request->callback_query['message']['chat']['id'] ?? null;
+            $messageId = $request->callback_query['message']['message_id'] ?? null;
+
+            Log::channel('telegram')->info('Нажатие кнопки оплаты', [
+                'id' => $id,
+                'data' => $data,
+                'user_id' => $userId,
+                'chat_id' => $chatId,
+                'message_id' => $messageId
+
+            ]);
+
+            if (! $telegram->paymentIsAllowed((string) $userId)) {
+
+                if ($chatId !== null) {
+                    $telegram->sendMessage('Недостаточно прав для управления оплатой.', (string) $chatId);
+                }
+
+                return response('ok');
+            }
+
+            $parts = explode(':', $data);
+
+            if (count($parts) !== 3) {
+                return response('ok');
+            }
+            if ($parts[0] !== 'payment') {
+                return response('ok');
+            }
+            if (!in_array($parts[1], ['confirm', 'reject'], true)) {
+                return response('ok');
+            }
+
+            if (!ctype_digit($parts[2]) || (int) $parts[2] <= 0) {
+                return response('ok');
+            }
+
+            $payment = OrderPayment::query()
+                ->whereKey($parts[2])
+                ->firstOrFail();
+
+            if ($parts[1] === 'confirm') {
+
+                $orderPaymentActionService->confirm($payment, null);
+                $telegram->sendMessage('Платеж подтвержден',(string) $chatId);
+
+                $telegram->editMessageReplyMarkup($chatId, $messageId);
+            }
+
+
+
+
+            return response('ok');
+
+
+        }
+
+
+
+
 
         $message = $request->input('message');
 

@@ -123,7 +123,7 @@ class OrderDetails extends Page
 
     public function boot(OrderPaymentActionService $service): void
     {
-        // Пока ничего не добавляй
+        //
     }
 
 }

@@ -84,6 +84,23 @@ class TelegramService
         return in_array($userId, $allowed, true);
     }
 
+    public function paymentIsAllowed(string $userId)
+    {
+
+        $userId = trim($userId);
+
+        if ($userId === '') {
+            return false;
+        }
+
+        $allowed = array_filter(array_map(
+            'trim',
+            explode(',', (string) config('services.telegram.import_user_ids'))
+        ));
+
+        return in_array($userId, $allowed, true);
+    }
+
     public function downloadFile(string $fileId): ?string
     {
         $meta = Http::timeout(20)->get($this->apiUrl('getFile'), [
@@ -169,10 +186,46 @@ class TelegramService
     public function answerCallbackQuery(string $callbackQueryId, string $text): array
     {
 
+        $data = [
+            'callback_query_id' => $callbackQueryId,
+            'text' => $text,
+        ];
+
+
+        $response = Http::timeout(10)->post($this->apiUrl('answerCallbackQuery'), $data);
+
+        return [
+            'status' => $response->status(),
+            'body' => $response->body(),
+        ];
+
+
     }
 
     // Изменение или удаление клавиатуры сообщения
     public function editMessageReplyMarkup(string $chatId, int $messageId, ?array $replyMarkup = null): array {
+
+        $data = [
+            'chat_id' => $chatId,
+            'message_id' => $messageId,
+        ];
+
+        if ($replyMarkup !== null) {
+            $data['reply_markup'] = $replyMarkup;
+        }
+        else{
+            $data['reply_markup'] = ['inline_keyboard' => []];
+        }
+
+
+
+        $response = Http::timeout(30)->post($this->apiUrl('editMessageReplyMarkup'), $data);
+
+        return [
+            'status' => $response->status(),
+            'body' => $response->body(),
+        ];
+
 
     }
 

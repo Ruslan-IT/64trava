@@ -72,6 +72,35 @@ class OrderPaymentController extends Controller
         //Формируем сообщение
         $telegramMessage = $payment->receiptUploadedTelegramMessage();
 
+        $replyMarkup = [
+            'inline_keyboard' => [
+
+                [
+                    [
+                        'text' => 'Подтвердить оплату',
+                        'callback_data' => 'payment:confirm:'. $payment->id,
+
+
+                    ],
+                ],
+                [
+
+                    [
+                        'text' => 'Отклонить оплату',
+                        'callback_data' => 'payment:reject:'. $payment->id,
+
+                    ],
+                ],
+
+
+            ]
+        ];
+
+        $telegramService->sendMessage($telegramMessage, null, $replyMarkup);
+
+
+
+
 
 
         try {
