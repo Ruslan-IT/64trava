@@ -614,9 +614,8 @@ class FlowPayPaymentTest extends TestCase
             'delivery' => 'moscow-courier',
             'payment_method' => 'crypto-flowpay',
             'fields' => [
+                'email' => 'ivan@example.com',
                 'telegram' => '@ivan',
-                'metro' => 'Киевская',
-                'delivery_date' => '2026-12-10',
                 'comment' => 'После 18:00',
             ],
         ], $overrides);

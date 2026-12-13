@@ -90,18 +90,21 @@ class CheckoutSubmission
         }
 
         $fieldValues = self::normalizeFieldValues($input['fields'] ?? []);
-        $fieldRules = self::fieldRules($delivery->fields);
+        $checkoutFields = self::checkoutFields($delivery->fields);
+        $fieldRules = self::fieldRules($checkoutFields);
 
         $fieldsValidator = Validator::make(
             ['fields' => $fieldValues],
             $fieldRules,
-            [],
-            self::fieldAttributeNames($delivery->fields)
+            [
+                'fields.email.required' => 'Укажите email.',
+                'fields.email.email' => 'Укажите корректный email.',
+            ],
+            self::fieldAttributeNames($checkoutFields)
         );
 
-        $fieldsValidator->after(function ($validator) use ($delivery, $fieldValues) {
-            self::validateContactGroups($validator, $delivery->fields, $fieldValues);
-        });
+        // Contact groups no longer require “at least one” filled field.
+        // Phone and Telegram are independent optional inputs; email is always required above.
 
         if ($fieldsValidator->fails()) {
             throw new ValidationException($fieldsValidator);
@@ -140,6 +143,43 @@ class CheckoutSubmission
     }
 
     /**
+     * Active checkout fields with email forced in and delivery_date removed.
+     *
+     * @param  Collection<int, CheckoutDeliveryField>  $fields
+     * @return Collection<int, CheckoutDeliveryField>
+     */
+    public static function checkoutFields(Collection $fields): Collection
+    {
+        $normalized = $fields
+            ->reject(fn (CheckoutDeliveryField $field) => $field->field_key === CheckoutFieldKey::DELIVERY_DATE)
+            ->values();
+
+        if (! $normalized->contains(fn (CheckoutDeliveryField $field) => $field->field_key === CheckoutFieldKey::EMAIL)) {
+            $normalized->prepend(self::emailFieldDefinition());
+        }
+
+        return $normalized
+            ->sortBy(fn (CheckoutDeliveryField $field) => $field->field_key === CheckoutFieldKey::EMAIL
+                ? -1
+                : (int) $field->sort_order)
+            ->values();
+    }
+
+    public static function emailFieldDefinition(): CheckoutDeliveryField
+    {
+        return new CheckoutDeliveryField([
+            'field_key' => CheckoutFieldKey::EMAIL,
+            'label' => 'Email',
+            'placeholder' => 'email@example.com',
+            'helper_text' => null,
+            'is_required' => true,
+            'is_active' => true,
+            'sort_order' => 0,
+            'contact_group' => null,
+        ]);
+    }
+
+    /**
      * @param  Collection<int, CheckoutDeliveryField>  $fields
      * @return array<string, array<int, string>>
      */
@@ -150,7 +190,27 @@ class CheckoutSubmission
         foreach ($fields as $field) {
             $key = 'fields.'.$field->field_key;
 
-            if (filled($field->contact_group)) {
+            // Email is always required for every order, regardless of delivery/payment.
+            if ($field->field_key === CheckoutFieldKey::EMAIL) {
+                $rules[$key] = ['required', 'string', 'email', 'max:500'];
+
+                continue;
+            }
+
+            // Always optional contact / comment / address fields.
+            if (in_array($field->field_key, [
+                CheckoutFieldKey::PHONE,
+                CheckoutFieldKey::TELEGRAM,
+                CheckoutFieldKey::ADDRESS,
+                CheckoutFieldKey::COMMENT,
+            ], true)) {
+                $rules[$key] = ['nullable', 'string', 'max:'.($field->field_key === CheckoutFieldKey::COMMENT ? 1000 : 500)];
+
+                continue;
+            }
+
+            // Delivery date is removed from checkout — never require it.
+            if ($field->field_key === CheckoutFieldKey::DELIVERY_DATE) {
                 $rules[$key] = ['nullable', 'string', 'max:500'];
 
                 continue;
@@ -163,15 +223,22 @@ class CheckoutSubmission
                 continue;
             }
 
+            if (filled($field->contact_group)) {
+                $rules[$key] = ['nullable', 'string', 'max:500'];
+
+                continue;
+            }
+
             $rules[$key] = [
                 $field->is_required ? 'required' : 'nullable',
                 'string',
                 'max:'.($field->field_key === CheckoutFieldKey::COMMENT ? 1000 : 500),
             ];
+        }
 
-            if ($field->field_key === CheckoutFieldKey::EMAIL) {
-                $rules[$key][] = 'email';
-            }
+        // Guarantee email rule even if the delivery method has no email field row.
+        if (! array_key_exists('fields.email', $rules)) {
+            $rules['fields.email'] = ['required', 'string', 'email', 'max:500'];
         }
 
         return $rules;

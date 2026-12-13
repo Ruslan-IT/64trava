@@ -150,8 +150,40 @@ class CheckoutOptions extends Component
      */
     public function formFields(): Collection
     {
-        return $this->activeFields()
-            ->reject(fn (CheckoutDeliveryField $field) => $field->field_key === CheckoutFieldKey::METRO)
+        $fields = $this->activeFields()
+            ->reject(fn (CheckoutDeliveryField $field) => in_array($field->field_key, [
+                CheckoutFieldKey::METRO,
+                CheckoutFieldKey::DELIVERY_DATE,
+            ], true))
+            ->values();
+
+        return CheckoutSubmission::checkoutFields($fields)
+            ->map(function (CheckoutDeliveryField $field) {
+                // Phone / Telegram are independent optional fields in UI.
+                if (in_array($field->field_key, [
+                    CheckoutFieldKey::PHONE,
+                    CheckoutFieldKey::TELEGRAM,
+                    CheckoutFieldKey::ADDRESS,
+                    CheckoutFieldKey::COMMENT,
+                ], true)) {
+                    $field->is_required = false;
+                    $field->contact_group = null;
+                    if (in_array($field->field_key, [CheckoutFieldKey::PHONE, CheckoutFieldKey::TELEGRAM], true)
+                        && filled($field->helper_text)
+                        && str_contains(mb_strtolower((string) $field->helper_text), 'или')
+                    ) {
+                        $field->helper_text = null;
+                    }
+                }
+
+                if ($field->field_key === CheckoutFieldKey::EMAIL) {
+                    $field->is_required = true;
+                    $field->contact_group = null;
+                    $field->sort_order = 0;
+                }
+
+                return $field;
+            })
             ->values();
     }
 
@@ -216,13 +248,10 @@ class CheckoutOptions extends Component
 
     private function pruneFieldValues(): void
     {
-        $keys = $this->activeFields()->pluck('field_key')->all();
+        $keys = $this->formFields()->pluck('field_key')->all();
 
-        if (! CheckoutFieldKey::METRO_SECTION_ENABLED) {
-            $keys = array_values(array_filter(
-                $keys,
-                fn (string $key): bool => $key !== CheckoutFieldKey::METRO
-            ));
+        if (! in_array(CheckoutFieldKey::EMAIL, $keys, true)) {
+            array_unshift($keys, CheckoutFieldKey::EMAIL);
         }
 
         $kept = [];

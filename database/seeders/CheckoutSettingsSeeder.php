@@ -84,12 +84,12 @@ class CheckoutSettingsSeeder extends Seeder
             sortOrder: 1,
             cityScopes: [CheckoutCityScope::MOSCOW],
             fields: [
-                $this->field(CheckoutFieldKey::TELEGRAM, 'Telegram', true, 1, CheckoutFieldKey::CONTACT_GROUP_PRIMARY, 'Укажите Telegram или телефон'),
-                $this->field(CheckoutFieldKey::PHONE, 'Телефон', true, 2, CheckoutFieldKey::CONTACT_GROUP_PRIMARY, 'Укажите Telegram или телефон'),
-                $this->field(CheckoutFieldKey::METRO, 'Станция метро', true, 3),
-                $this->field(CheckoutFieldKey::ADDRESS, 'Адрес', false, 4, null, 'Необязательно'),
-                $this->field(CheckoutFieldKey::DELIVERY_DATE, 'Дата доставки', true, 5),
-                $this->field(CheckoutFieldKey::COMMENT, 'Комментарий', true, 6, null, 'Удобное время и детали'),
+                $this->field(CheckoutFieldKey::EMAIL, 'Email', true, 0, null, null, 'email@example.com'),
+                $this->field(CheckoutFieldKey::TELEGRAM, 'Telegram', false, 1),
+                $this->field(CheckoutFieldKey::PHONE, 'Телефон', false, 2),
+                $this->field(CheckoutFieldKey::METRO, 'Станция метро', false, 3),
+                $this->field(CheckoutFieldKey::ADDRESS, 'Адрес', false, 4),
+                $this->field(CheckoutFieldKey::COMMENT, 'Комментарий', false, 5, null, 'Удобное время и детали'),
             ],
             paymentIds: [$cash->id, $card->id, $crypto->id, $cryptoFlowPay->id],
         );
@@ -101,11 +101,12 @@ class CheckoutSettingsSeeder extends Seeder
             sortOrder: 2,
             cityScopes: [CheckoutCityScope::SAINT_PETERSBURG],
             fields: [
-                $this->field(CheckoutFieldKey::TELEGRAM, 'Telegram', true, 1, CheckoutFieldKey::CONTACT_GROUP_PRIMARY, 'Укажите Telegram или телефон'),
-                $this->field(CheckoutFieldKey::PHONE, 'Телефон', true, 2, CheckoutFieldKey::CONTACT_GROUP_PRIMARY, 'Укажите Telegram или телефон'),
-                $this->field(CheckoutFieldKey::METRO, 'Станция метро', true, 3),
-                $this->field(CheckoutFieldKey::ADDRESS, 'Адрес', false, 4, null, 'Необязательно'),
-                $this->field(CheckoutFieldKey::COMMENT, 'Комментарий', true, 5, null, 'Удобное время и детали'),
+                $this->field(CheckoutFieldKey::EMAIL, 'Email', true, 0, null, null, 'email@example.com'),
+                $this->field(CheckoutFieldKey::TELEGRAM, 'Telegram', false, 1),
+                $this->field(CheckoutFieldKey::PHONE, 'Телефон', false, 2),
+                $this->field(CheckoutFieldKey::METRO, 'Станция метро', false, 3),
+                $this->field(CheckoutFieldKey::ADDRESS, 'Адрес', false, 4),
+                $this->field(CheckoutFieldKey::COMMENT, 'Комментарий', false, 5, null, 'Удобное время и детали'),
             ],
             paymentIds: [$cash->id, $card->id, $crypto->id, $cryptoFlowPay->id],
         );
@@ -117,10 +118,11 @@ class CheckoutSettingsSeeder extends Seeder
             sortOrder: 3,
             cityScopes: $allCities,
             fields: [
-                $this->field(CheckoutFieldKey::TELEGRAM, 'Telegram', true, 1, CheckoutFieldKey::CONTACT_GROUP_PRIMARY, 'Укажите Telegram или email'),
-                $this->field(CheckoutFieldKey::EMAIL, 'Email', true, 2, CheckoutFieldKey::CONTACT_GROUP_PRIMARY, 'Укажите Telegram или email'),
+                $this->field(CheckoutFieldKey::EMAIL, 'Email', true, 0, null, null, 'email@example.com'),
+                $this->field(CheckoutFieldKey::TELEGRAM, 'Telegram', false, 1),
+                $this->field(CheckoutFieldKey::PHONE, 'Телефон', false, 2),
                 $this->field(CheckoutFieldKey::CITY, 'Город', true, 3),
-                $this->field(CheckoutFieldKey::ADDRESS, 'Адрес', true, 4),
+                $this->field(CheckoutFieldKey::ADDRESS, 'Адрес', false, 4),
                 $this->field(CheckoutFieldKey::RECIPIENT_NAME, 'ФИО получателя', true, 5),
                 $this->field(CheckoutFieldKey::RECIPIENT_PHONE, 'Телефон получателя', true, 6, null, 'Любой телефон для курьера'),
             ],
@@ -134,8 +136,9 @@ class CheckoutSettingsSeeder extends Seeder
             sortOrder: 4,
             cityScopes: $allCities,
             fields: [
-                $this->field(CheckoutFieldKey::TELEGRAM, 'Telegram', true, 1, CheckoutFieldKey::CONTACT_GROUP_PRIMARY, 'Укажите Telegram или email'),
-                $this->field(CheckoutFieldKey::EMAIL, 'Email', true, 2, CheckoutFieldKey::CONTACT_GROUP_PRIMARY, 'Укажите Telegram или email'),
+                $this->field(CheckoutFieldKey::EMAIL, 'Email', true, 0, null, null, 'email@example.com'),
+                $this->field(CheckoutFieldKey::TELEGRAM, 'Telegram', false, 1),
+                $this->field(CheckoutFieldKey::PHONE, 'Телефон', false, 2),
                 $this->field(CheckoutFieldKey::CITY, 'Город', true, 3),
                 $this->field(CheckoutFieldKey::PICKUP_POINT, 'Пункт выдачи', true, 4),
                 $this->field(CheckoutFieldKey::RECIPIENT_NAME, 'ФИО получателя', true, 5),
@@ -151,8 +154,9 @@ class CheckoutSettingsSeeder extends Seeder
             sortOrder: 5,
             cityScopes: $allCities,
             fields: [
-                $this->field(CheckoutFieldKey::TELEGRAM, 'Telegram', true, 1, CheckoutFieldKey::CONTACT_GROUP_PRIMARY, 'Укажите Telegram или email'),
-                $this->field(CheckoutFieldKey::EMAIL, 'Email', true, 2, CheckoutFieldKey::CONTACT_GROUP_PRIMARY, 'Укажите Telegram или email'),
+                $this->field(CheckoutFieldKey::EMAIL, 'Email', true, 0, null, null, 'email@example.com'),
+                $this->field(CheckoutFieldKey::TELEGRAM, 'Telegram', false, 1),
+                $this->field(CheckoutFieldKey::PHONE, 'Телефон', false, 2),
                 $this->field(CheckoutFieldKey::CITY, 'Город', true, 3),
                 $this->field(CheckoutFieldKey::POSTAL_CODE, 'Почтовый индекс', true, 4),
                 $this->field(CheckoutFieldKey::RECIPIENT_NAME, 'ФИО получателя', true, 5),
@@ -197,6 +201,15 @@ class CheckoutSettingsSeeder extends Seeder
                 $field
             );
         }
+
+        // Hide delivery date from checkout without deleting historical field rows.
+        $delivery->fields()
+            ->where('field_key', CheckoutFieldKey::DELIVERY_DATE)
+            ->update([
+                'is_active' => false,
+                'is_required' => false,
+                'contact_group' => null,
+            ]);
 
         $sync = [];
         foreach (array_values($paymentIds) as $index => $paymentId) {

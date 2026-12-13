@@ -84,10 +84,15 @@ class CheckoutOptionsCityScopeTest extends TestCase
         }
 
         $component
+            ->assertSee('Email')
+            ->assertSeeHtml('name="fields[email]"')
             ->assertSee('Telegram')
-            ->assertSee('Дата доставки')
+            ->assertDontSee('Дата доставки')
+            ->assertDontSeeHtml('name="fields[delivery_date]"')
+            ->assertDontSee('достаточно одного')
             ->set('selectedDeliverySlug', 'russian-post')
             ->assertDontSeeHtml('name="fields[metro]"')
+            ->assertSeeHtml('name="fields[email]"')
             ->assertSee('Почтовый индекс')
             ->assertSee('ФИО получателя')
             ->assertDontSee('Дата доставки');
@@ -100,11 +105,11 @@ class CheckoutOptionsCityScopeTest extends TestCase
         Livewire::test(CheckoutOptions::class)
             ->set('selectedCityScope', CheckoutCityScope::MOSCOW)
             ->set('selectedDeliverySlug', 'moscow-courier')
-            ->set('fieldValues.metro', 'Киевская')
-            ->set('fieldValues.delivery_date', '2026-12-10')
+            ->set('fieldValues.email', 'ivan@example.com')
+            ->set('fieldValues.address', 'ул. Тверская, 1')
             ->set('selectedDeliverySlug', 'russian-post')
-            ->assertSet('fieldValues.metro', null)
-            ->assertSet('fieldValues.delivery_date', null)
+            ->assertSet('fieldValues.address', null)
+            ->assertSet('fieldValues.email', 'ivan@example.com')
             ->assertSet('fieldValues.postal_code', '');
     }
 }

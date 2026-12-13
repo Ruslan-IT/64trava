@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Brand;
+use App\Models\OrderPayment;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\CartService;
@@ -36,7 +37,7 @@ class CheckoutStoreTest extends TestCase
         return $app;
     }
 
-    public function test_store_rejects_missing_contact_group(): void
+    public function test_store_rejects_missing_email(): void
     {
         $this->seed(CheckoutSettingsSeeder::class);
         $this->putVariantInCart();
@@ -47,14 +48,33 @@ class CheckoutStoreTest extends TestCase
             'delivery' => 'moscow-courier',
             'payment_method' => 'cash',
             'fields' => [
-                'metro' => 'Киевская',
-                'delivery_date' => '2026-12-10',
+                'telegram' => '@ivan',
+                'phone' => '',
                 'comment' => 'После 18:00',
             ],
         ]);
 
         $response->assertRedirect(route('checkout.index'));
-        $response->assertSessionHasErrors(['fields.telegram', 'fields.phone']);
+        $response->assertSessionHasErrors(['fields.email']);
+    }
+
+    public function test_store_rejects_invalid_email(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        $this->putVariantInCart();
+
+        $response = $this->from(route('checkout.index'))->post(route('checkout.store'), [
+            'name' => 'Иван',
+            'city_scope' => CheckoutCityScope::MOSCOW,
+            'delivery' => 'moscow-courier',
+            'payment_method' => 'cash',
+            'fields' => [
+                'email' => 'not-an-email',
+            ],
+        ]);
+
+        $response->assertRedirect(route('checkout.index'));
+        $response->assertSessionHasErrors(['fields.email']);
     }
 
     public function test_store_rejects_unavailable_payment_for_delivery(): void
@@ -68,7 +88,7 @@ class CheckoutStoreTest extends TestCase
             'delivery' => 'russian-post',
             'payment_method' => 'cash',
             'fields' => [
-                'telegram' => '@ivan',
+                'email' => 'ivan@example.com',
                 'city' => 'Казань',
                 'postal_code' => '420000',
                 'recipient_name' => 'Иван Иванов',
@@ -80,7 +100,7 @@ class CheckoutStoreTest extends TestCase
         $response->assertSessionHasErrors(['payment_method']);
     }
 
-    public function test_store_accepts_moscow_courier_with_telegram_or_group(): void
+    public function test_store_accepts_moscow_courier_with_email_only(): void
     {
         $this->seed(CheckoutSettingsSeeder::class);
         $this->putVariantInCart();
@@ -92,24 +112,18 @@ class CheckoutStoreTest extends TestCase
             'delivery' => 'moscow-courier',
             'payment_method' => 'cash',
             'fields' => [
-                'telegram' => '@ivan',
-                'phone' => '',
-                'metro' => 'Киевская',
-                'address' => '',
-                'delivery_date' => '2026-12-10',
-                'comment' => 'После 18:00',
+                'email' => 'ivan@example.com',
             ],
         ]);
 
         $response->assertRedirect(route('order.success'));
         $this->assertNotEmpty(session('order_success'));
+        $this->assertSame('ivan@example.com', session('order_success')['email']);
         $this->assertSame('Доставка курьером по Мск', session('order_success')['delivery_method']);
         $this->assertSame('Москва', session('order_success')['city']);
-        $this->assertSame('@ivan', session('order_success')['phone']);
-        $this->assertStringContainsString('м. Киевская', session('order_success')['address']);
     }
 
-    public function test_store_accepts_moscow_courier_without_metro(): void
+    public function test_store_accepts_moscow_courier_without_phone_telegram_address_comment(): void
     {
         $this->seed(CheckoutSettingsSeeder::class);
         $this->putVariantInCart();
@@ -121,17 +135,42 @@ class CheckoutStoreTest extends TestCase
             'delivery' => 'moscow-courier',
             'payment_method' => 'cash',
             'fields' => [
-                'telegram' => '@ivan',
+                'email' => 'buyer@example.com',
+                'telegram' => '',
                 'phone' => '',
-                'address' => 'ул. Тверская, 1',
-                'delivery_date' => '2026-12-10',
-                'comment' => 'Без метро',
+                'address' => '',
+                'comment' => '',
             ],
         ]);
 
         $response->assertRedirect(route('order.success'));
         $response->assertSessionDoesntHaveErrors();
-        $this->assertNotEmpty(session('order_success'));
+        $this->assertSame('buyer@example.com', session('order_success')['email']);
+        $this->assertSame('', (string) session('order_success')['phone']);
+        $this->assertSame('', (string) session('order_success')['address']);
+        $this->assertSame('', (string) session('order_success')['comment']);
+    }
+
+    public function test_store_accepts_moscow_courier_without_delivery_date(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        $this->putVariantInCart();
+        $this->mockCheckoutSideEffects();
+
+        $response = $this->post(route('checkout.store'), [
+            'name' => 'Иван',
+            'city_scope' => CheckoutCityScope::MOSCOW,
+            'delivery' => 'moscow-courier',
+            'payment_method' => 'cash',
+            'fields' => [
+                'email' => 'ivan@example.com',
+                'telegram' => '@ivan',
+                'address' => 'ул. Тверская, 1',
+            ],
+        ]);
+
+        $response->assertRedirect(route('order.success'));
+        $response->assertSessionDoesntHaveErrors();
         $this->assertSame('ул. Тверская, 1', session('order_success')['address']);
         $this->assertStringNotContainsString('м. ', (string) session('order_success')['address']);
     }
@@ -157,7 +196,7 @@ class CheckoutStoreTest extends TestCase
             ],
         ]);
 
-        $payment = \App\Models\OrderPayment::query()->first();
+        $payment = OrderPayment::query()->first();
         $this->assertNotNull($payment);
         $response->assertRedirect();
         $this->assertStringContainsString(

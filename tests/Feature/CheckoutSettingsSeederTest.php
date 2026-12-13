@@ -35,16 +35,19 @@ class CheckoutSettingsSeederTest extends TestCase
         $this->seed(CheckoutSettingsSeeder::class);
 
         $this->assertSame(5, CheckoutDeliveryMethod::query()->count());
-        $this->assertSame(3, CheckoutPaymentMethod::query()->count());
+        $this->assertSame(4, CheckoutPaymentMethod::query()->count());
 
         $moscow = CheckoutDeliveryMethod::query()->where('slug', 'moscow-courier')->first();
         $this->assertNotNull($moscow);
+        $this->assertTrue($moscow->fields()->where('field_key', 'email')->where('is_required', true)->exists());
         $this->assertTrue($moscow->fields()->where('field_key', 'metro')->exists());
-        $this->assertSame(3, $moscow->paymentMethods()->count());
+        $this->assertFalse($moscow->fields()->where('field_key', 'delivery_date')->where('is_active', true)->exists());
+        $this->assertSame(4, $moscow->paymentMethods()->count());
 
         $post = CheckoutDeliveryMethod::query()->where('slug', 'russian-post')->first();
         $this->assertNotNull($post);
         $this->assertFalse($post->paymentMethods()->where('slug', 'cash')->exists());
+        $this->assertTrue($post->fields()->where('field_key', 'email')->exists());
         $this->assertTrue($post->fields()->where('field_key', 'postal_code')->exists());
 
         $cash = CheckoutPaymentMethod::query()->where('slug', 'cash')->first();

@@ -8174,6 +8174,11 @@ nav.products-pagination .pagination-button:focus-visible {
 }
 
 .form-field label::after {
+    content: none;
+}
+
+.form-field label.is-required::after,
+.form-field:has(:required) label::after {
     content: " *";
     color: #9A4836;
 }

@@ -413,26 +413,18 @@
 
             <div class="customer-form">
 
-                @php
-                    $shownContactHelpers = [];
-                @endphp
-
                 @foreach($formFields as $field)
                     @php
                         $inputType = \App\Support\CheckoutSubmission::inputType($field->field_key);
                         $fieldName = 'fields['.$field->field_key.']';
                         $fieldId = 'fields_'.$field->field_key;
-                        $isGrouped = filled($field->contact_group);
-                        $htmlRequired = $field->is_required && ! $isGrouped;
+                        $htmlRequired = (bool) $field->is_required;
                     @endphp
 
                     <div class="form-field">
 
-                        <label for="{{ $fieldId }}">
+                        <label for="{{ $fieldId }}" @class(['is-required' => $htmlRequired])>
                             {{ $field->label }}
-                            @if($isGrouped)
-                                <span class="field-optional-hint">(достаточно одного)</span>
-                            @endif
                         </label>
 
                         @if($inputType === 'textarea')
@@ -456,18 +448,9 @@
                         @endif
 
                         @if(filled($field->helper_text))
-                            @if($isGrouped)
-                                @if(empty($shownContactHelpers[$field->contact_group]))
-                                    @php $shownContactHelpers[$field->contact_group] = true; @endphp
-                                    <p class="checkout-note">
-                                        {{ $field->helper_text }}
-                                    </p>
-                                @endif
-                            @else
-                                <p class="checkout-note">
-                                    {{ $field->helper_text }}
-                                </p>
-                            @endif
+                            <p class="checkout-note">
+                                {{ $field->helper_text }}
+                            </p>
                         @endif
 
                         @error('fields.'.$field->field_key)

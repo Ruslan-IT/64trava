@@ -9,6 +9,7 @@ use App\Services\OrderPaymentActionService;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -72,9 +73,34 @@ class TelegramWebhookController
             if ($parts[1] === 'confirm') {
 
                 $orderPaymentActionService->confirm($payment, null);
-                $telegram->sendMessage('Платеж подтвержден',(string) $chatId);
+                //$telegram->sendMessage("Платёж подтверждён\nЗаказ: {$payment->order_number}", (string) $chatId);
 
                 $telegram->editMessageReplyMarkup($chatId, $messageId);
+            }
+
+            elseif ($parts[1] === 'reject') {
+
+                if($payment->canBeRejected()){
+
+                    $data = [
+                        'payment_id' => $payment->id,
+                        'chat_id' => $chatId,
+                        'message_id' => $messageId
+                    ];
+
+                    Cache::put("telegram:payment_reject:{$userId}", $data, now()->addMinutes(15));
+
+                    $telegram->answerCallbackQuery($id, 'Ожидаю причину отклонения');
+                    $telegram->sendMessage('Укажите причину отклонения оплаты.', (string) $chatId);
+
+                    $telegram->editMessageReplyMarkup($chatId, $messageId);
+
+                }
+                else{
+                    $telegram->answerCallbackQuery($id, 'Этот платёж уже нельзя отклонить');
+                    $telegram->editMessageReplyMarkup($chatId, $messageId);
+                }
+
             }
 
 
@@ -91,18 +117,68 @@ class TelegramWebhookController
 
         $message = $request->input('message');
 
-        if (! is_array($message) || ! isset($message['document']) || ! is_array($message['document'])) {
+        if (! is_array($message)) {
             return response('ok');
         }
 
         $chatId = (string) ($message['chat']['id'] ?? '');
         $userId = (string) ($message['from']['id'] ?? '');
+        $reason = trim((string) ($message['text'] ?? ''));
+
+
+        // Обработка причины отклонения оплаты
+        if ($reason !== '') {
+
+            if (! $telegram->paymentIsAllowed($userId)) {
+                return response('ok');
+            }
+
+            $pending = Cache::get("telegram:payment_reject:{$userId}");
+
+            if (! is_array($pending)) {
+                return response('ok');
+            }
+
+            if ($chatId !== (string) ($pending['chat_id'] ?? '')) {
+                return response('ok');
+            }
+
+            if (mb_strlen($reason) > 1000) {
+                $telegram->sendMessage('Причина слишком длинная. Максимум 1000 символов.', $chatId);
+
+                return response('ok');
+            }
+
+            $payment = OrderPayment::find($pending['payment_id'] ?? null);
+
+            if (! $payment || ! $payment->canBeRejected()) {
+                Cache::forget("telegram:payment_reject:{$userId}");
+                $telegram->sendMessage('Этот платёж уже нельзя отклонить.', $chatId);
+
+                return response('ok');
+            }
+
+            $orderPaymentActionService->reject($payment, $reason);
+
+            Cache::forget("telegram:payment_reject:{$userId}");
+
+            $telegram->sendMessage('Причина отклонения принята.', $chatId);
+
+            return response('ok');
+        }
+
+
 
         if (! $telegram->importIsAllowed($userId)) {
             if ($chatId !== '') {
                 $telegram->sendMessage('Недостаточно прав для импорта товаров.', $chatId);
             }
 
+            return response('ok');
+        }
+
+
+        if (! isset($message['document']) || ! is_array($message['document'])) {
             return response('ok');
         }
 

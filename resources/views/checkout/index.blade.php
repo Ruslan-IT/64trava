@@ -112,7 +112,7 @@
 
                             <div class="form-field form-field--small">
 
-                                <label for="name">
+                                <label for="name" class="is-required">
                                     Как к вам обращаться?
                                 </label>
 

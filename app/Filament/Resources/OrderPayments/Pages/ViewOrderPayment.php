@@ -4,6 +4,7 @@ namespace App\Filament\Resources\OrderPayments\Pages;
 
 use App\Filament\Resources\OrderPayments\OrderPaymentResource;
 use App\Models\OrderPayment;
+use App\Services\OrderPaymentActionService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
@@ -35,12 +36,13 @@ class ViewOrderPayment extends ViewRecord
                 ->color('success')
                 ->requiresConfirmation()
                 ->visible(fn (OrderPayment $record): bool => $record->canBeConfirmed())
-                ->action(function (OrderPayment $record): void {
+                ->action(function (OrderPayment $record, OrderPaymentActionService $service): void {
                     $admin = auth()->user();
 
                     abort_unless($admin !== null, 403);
 
-                    $record->markPaid($admin);
+                    $service->confirm($record, $admin);
+                    $record->refresh();
 
                     Notification::make()
                         ->success()
@@ -58,8 +60,9 @@ class ViewOrderPayment extends ViewRecord
                         ->required()
                         ->rows(3),
                 ])
-                ->action(function (OrderPayment $record, array $data): void {
-                    $record->markRejected((string) $data['rejection_reason']);
+                ->action(function (OrderPayment $record, array $data, OrderPaymentActionService $service): void {
+                    $service->reject($record, (string) $data['rejection_reason']);
+                    $record->refresh();
 
                     Notification::make()
                         ->success()

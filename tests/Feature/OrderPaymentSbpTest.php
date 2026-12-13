@@ -185,9 +185,8 @@ class OrderPaymentSbpTest extends TestCase
             'delivery' => 'moscow-courier',
             'payment_method' => 'card-sbp',
             'fields' => [
+                'email' => 'ivan@example.com',
                 'telegram' => '@ivan',
-                'metro' => 'Киевская',
-                'delivery_date' => '2026-12-10',
                 'comment' => 'После 18:00',
             ],
         ], $overrides);
