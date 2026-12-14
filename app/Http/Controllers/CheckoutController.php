@@ -13,6 +13,7 @@ use App\Services\CartService;
 use App\Services\ExchangeRateService;
 use App\Services\FlowPayClient;
 use App\Services\FlowPaySettingsService;
+use App\Services\ManualCryptoInvoiceService;
 use App\Services\OrderExcelService;
 use App\Services\TelegramService;
 use App\Support\CheckoutSubmission;
@@ -168,6 +169,7 @@ class CheckoutController extends Controller
         FlowPayClient $flowPayClient,
         FlowPaySettingsService $flowPaySettings,
         ExchangeRateService $exchangeRateService,
+        ManualCryptoInvoiceService $manualCryptoInvoiceService,
     ) {
         /*
         |--------------------------------------------------------------------------
@@ -423,6 +425,7 @@ class CheckoutController extends Controller
         $paymentAccessToken = null;
         $flowPayHostedUrl = null;
         $flowPayFailedMessage = null;
+        $manualCryptoRedirect = false;
 
         if ($paymentMethod->slug === OrderPayment::METHOD_CARD_SBP) {
             try {
@@ -435,6 +438,27 @@ class CheckoutController extends Controller
             } catch (\Throwable $e) {
                 Log::error('Order payment record create failed', [
                     'order' => $orderNumber,
+                    'message' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        $manualCryptoAsset = ManualCryptoInvoiceService::assetForPaymentMethodSlug($paymentMethod->slug);
+
+        if ($manualCryptoAsset !== null) {
+            try {
+                $createdPayment = $manualCryptoInvoiceService->createOrReuse(
+                    $orderNumber,
+                    (float) $total,
+                    $manualCryptoAsset,
+                    $paymentMethod,
+                );
+                $paymentAccessToken = $createdPayment['token'];
+                $manualCryptoRedirect = true;
+            } catch (\Throwable $e) {
+                Log::error('Manual crypto invoice create failed', [
+                    'order' => $orderNumber,
+                    'asset' => $manualCryptoAsset,
                     'message' => $e->getMessage(),
                 ]);
             }
@@ -685,6 +709,13 @@ class CheckoutController extends Controller
         $cartService->clear();
 
         if (is_string($paymentAccessToken) && $paymentAccessToken !== '') {
+            if ($manualCryptoRedirect) {
+                return redirect()->route('order.crypto-payment', [
+                    'orderNumber' => $orderNumber,
+                    'token' => $paymentAccessToken,
+                ]);
+            }
+
             return redirect()->route('order.payment', [
                 'orderNumber' => $orderNumber,
                 'token' => $paymentAccessToken,
@@ -708,6 +739,15 @@ class CheckoutController extends Controller
                 'orderNumber' => $orderNumber,
                 'message' => $message,
                 'canRetryFlowPay' => session()->has('flowpay_retry'),
+                'categories' => Category::orderBy('name')->get(),
+            ], 422);
+        }
+
+        if ($manualCryptoAsset !== null && ! $manualCryptoRedirect) {
+            return response()->view('order.payment-unavailable', [
+                'orderNumber' => $orderNumber,
+                'message' => 'Не удалось создать криптосчёт. Заказ сохранён под номером '.$orderNumber.'. Свяжитесь с менеджером.',
+                'canRetryFlowPay' => false,
                 'categories' => Category::orderBy('name')->get(),
             ], 422);
         }

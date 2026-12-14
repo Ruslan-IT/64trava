@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\CheckoutDeliveryMethod;
 use App\Models\CheckoutPaymentMethod;
+use App\Models\OrderPayment;
 use App\Support\CheckoutCityScope;
 use App\Support\CheckoutFieldKey;
 use Illuminate\Database\Seeder;
@@ -51,9 +52,37 @@ class CheckoutSettingsSeeder extends Seeder
                 'details' => "Доступные валюты:\n• BTC\n• USDT TRC20\n\nАдрес для оплаты будет предоставлен менеджером.",
                 'prepayment_threshold' => null,
                 'prepayment_warning' => null,
-                // Manual crypto is replaced by FlowPay hosted checkout when enabled.
+                // Legacy combined method — replaced by crypto-btc / crypto-usdt.
                 'is_active' => false,
                 'sort_order' => 3,
+            ]
+        );
+
+        $cryptoBtc = CheckoutPaymentMethod::query()->updateOrCreate(
+            ['slug' => OrderPayment::METHOD_CRYPTO_BTC],
+            [
+                'name' => 'Bitcoin (BTC)',
+                'description' => 'Оплата в сети Bitcoin. Сумма фиксируется по курсу на момент создания счёта.',
+                'warning_text' => 'Переводите точную сумму в сети Bitcoin на адрес со страницы оплаты.',
+                'details' => "Сеть: Bitcoin\nПосле оформления заказа откроется страница с адресом, QR-кодом и суммой в BTC.",
+                'prepayment_threshold' => null,
+                'prepayment_warning' => null,
+                'is_active' => true,
+                'sort_order' => 3,
+            ]
+        );
+
+        $cryptoUsdt = CheckoutPaymentMethod::query()->updateOrCreate(
+            ['slug' => OrderPayment::METHOD_CRYPTO_USDT],
+            [
+                'name' => 'USDT TRC-20',
+                'description' => 'Оплата USDT только в сети TRON (TRC-20). Сумма фиксируется по курсу на момент создания счёта.',
+                'warning_text' => 'Отправляйте USDT только в сети TRC-20. Перевод в другой сети может привести к потере средств.',
+                'details' => "Сеть: TRON (TRC-20)\nПосле оформления заказа откроется страница с адресом, QR-кодом и суммой в USDT.",
+                'prepayment_threshold' => null,
+                'prepayment_warning' => null,
+                'is_active' => true,
+                'sort_order' => 4,
             ]
         );
 
@@ -67,7 +96,7 @@ class CheckoutSettingsSeeder extends Seeder
                 'prepayment_threshold' => null,
                 'prepayment_warning' => null,
                 'is_active' => true,
-                'sort_order' => 4,
+                'sort_order' => 5,
             ]
         );
 
@@ -91,7 +120,7 @@ class CheckoutSettingsSeeder extends Seeder
                 $this->field(CheckoutFieldKey::ADDRESS, 'Адрес', false, 4),
                 $this->field(CheckoutFieldKey::COMMENT, 'Комментарий', false, 5, null, 'Удобное время и детали'),
             ],
-            paymentIds: [$cash->id, $card->id, $crypto->id, $cryptoFlowPay->id],
+            paymentIds: [$cash->id, $card->id, $cryptoBtc->id, $cryptoUsdt->id, $crypto->id, $cryptoFlowPay->id],
         );
 
         $spb = $this->seedDelivery(
@@ -108,7 +137,7 @@ class CheckoutSettingsSeeder extends Seeder
                 $this->field(CheckoutFieldKey::ADDRESS, 'Адрес', false, 4),
                 $this->field(CheckoutFieldKey::COMMENT, 'Комментарий', false, 5, null, 'Удобное время и детали'),
             ],
-            paymentIds: [$cash->id, $card->id, $crypto->id, $cryptoFlowPay->id],
+            paymentIds: [$cash->id, $card->id, $cryptoBtc->id, $cryptoUsdt->id, $crypto->id, $cryptoFlowPay->id],
         );
 
         $tkAddress = $this->seedDelivery(
@@ -126,7 +155,7 @@ class CheckoutSettingsSeeder extends Seeder
                 $this->field(CheckoutFieldKey::RECIPIENT_NAME, 'ФИО получателя', true, 5),
                 $this->field(CheckoutFieldKey::RECIPIENT_PHONE, 'Телефон получателя', true, 6, null, 'Любой телефон для курьера'),
             ],
-            paymentIds: [$card->id, $crypto->id, $cryptoFlowPay->id],
+            paymentIds: [$card->id, $cryptoBtc->id, $cryptoUsdt->id, $crypto->id, $cryptoFlowPay->id],
         );
 
         $tkPickup = $this->seedDelivery(
@@ -144,7 +173,7 @@ class CheckoutSettingsSeeder extends Seeder
                 $this->field(CheckoutFieldKey::RECIPIENT_NAME, 'ФИО получателя', true, 5),
                 $this->field(CheckoutFieldKey::RECIPIENT_PHONE, 'Телефон получателя', true, 6, null, 'Неважно какой'),
             ],
-            paymentIds: [$card->id, $crypto->id, $cryptoFlowPay->id],
+            paymentIds: [$card->id, $cryptoBtc->id, $cryptoUsdt->id, $crypto->id, $cryptoFlowPay->id],
         );
 
         $post = $this->seedDelivery(
@@ -162,11 +191,11 @@ class CheckoutSettingsSeeder extends Seeder
                 $this->field(CheckoutFieldKey::RECIPIENT_NAME, 'ФИО получателя', true, 5),
                 $this->field(CheckoutFieldKey::RECIPIENT_PHONE, 'Телефон получателя', true, 6, null, 'Неважно какой'),
             ],
-            paymentIds: [$card->id, $crypto->id, $cryptoFlowPay->id],
+            paymentIds: [$card->id, $cryptoBtc->id, $cryptoUsdt->id, $crypto->id, $cryptoFlowPay->id],
         );
 
         // Suppress unused variable warnings in analyzers
-        unset($moscow, $spb, $tkAddress, $tkPickup, $post, $cryptoFlowPay);
+        unset($moscow, $spb, $tkAddress, $tkPickup, $post, $cryptoFlowPay, $cryptoBtc, $cryptoUsdt);
     }
 
     /**

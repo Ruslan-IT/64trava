@@ -18,8 +18,7 @@ class TelegramService
         ];
 
         if ($replyMarkup !== null) {
-            $data['reply_markup'] = $replyMarkup;
-
+            $data['reply_markup'] = json_encode($replyMarkup);
         }
 
         $response = Http::timeout(10)->post($this->apiUrl('sendMessage'), $data);
@@ -209,21 +208,16 @@ class TelegramService
     }
 
     // Изменение или удаление клавиатуры сообщения
-    public function editMessageReplyMarkup(string $chatId, int $messageId, ?array $replyMarkup = null): array {
-
+    public function editMessageReplyMarkup(string $chatId, int $messageId, ?array $replyMarkup = null): array
+    {
         $data = [
             'chat_id' => $chatId,
             'message_id' => $messageId,
+            'reply_markup' => json_encode(
+                $replyMarkup ?? ['inline_keyboard' => []],
+                JSON_UNESCAPED_UNICODE
+            ),
         ];
-
-        if ($replyMarkup !== null) {
-            $data['reply_markup'] = $replyMarkup;
-        }
-        else{
-            $data['reply_markup'] = ['inline_keyboard' => []];
-        }
-
-
 
         $response = Http::timeout(30)->post($this->apiUrl('editMessageReplyMarkup'), $data);
 
@@ -231,8 +225,19 @@ class TelegramService
             'status' => $response->status(),
             'body' => $response->body(),
         ];
+    }
 
+    /**
+     * @return array{status: int, body: string}
+     */
+    public function getWebhookInfo(): array
+    {
+        $response = Http::timeout(15)->get($this->apiUrl('getWebhookInfo'));
 
+        return [
+            'status' => $response->status(),
+            'body' => $response->body(),
+        ];
     }
 
 

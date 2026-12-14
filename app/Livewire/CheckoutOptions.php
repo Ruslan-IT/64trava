@@ -6,7 +6,9 @@ use App\Models\CheckoutDeliveryField;
 use App\Models\CheckoutDeliveryMethod;
 use App\Models\CheckoutPaymentMethod;
 use App\Models\OrderPayment;
+use App\Services\CryptoWalletSettingsService;
 use App\Services\FlowPaySettingsService;
+use App\Services\ManualCryptoInvoiceService;
 use App\Support\CheckoutCityScope;
 use App\Support\CheckoutFieldKey;
 use App\Support\CheckoutSubmission;
@@ -108,16 +110,22 @@ class CheckoutOptions extends Component
 
         $methods = $delivery->paymentMethods;
         $flowPayReady = app(FlowPaySettingsService::class)->canCreatePayments();
-
+        $cryptoWallets = app(CryptoWalletSettingsService::class);
 
         $methods = $methods
-            ->reject(function (CheckoutPaymentMethod $method) use ($flowPayReady) {
+            ->reject(function (CheckoutPaymentMethod $method) use ($flowPayReady, $cryptoWallets) {
                 if ($method->slug === OrderPayment::METHOD_CRYPTO_FLOWPAY) {
                     return ! $flowPayReady;
                 }
 
                 if ($method->slug === 'crypto' && $flowPayReady) {
                     return true;
+                }
+
+                $manualAsset = ManualCryptoInvoiceService::assetForPaymentMethodSlug($method->slug);
+
+                if ($manualAsset !== null) {
+                    return ! $cryptoWallets->canAccept($manualAsset);
                 }
 
                 return false;

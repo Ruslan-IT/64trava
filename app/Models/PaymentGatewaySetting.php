@@ -8,6 +8,8 @@ class PaymentGatewaySetting extends Model
 {
     public const GATEWAY_FLOWPAY = 'flowpay';
 
+    public const GATEWAY_MANUAL_CRYPTO = 'manual_crypto';
+
     protected $fillable = [
         'gateway',
         'api_key_encrypted',

@@ -6,7 +6,9 @@ use App\Models\CheckoutDeliveryField;
 use App\Models\CheckoutDeliveryMethod;
 use App\Models\CheckoutPaymentMethod;
 use App\Models\OrderPayment;
+use App\Services\CryptoWalletSettingsService;
 use App\Services\FlowPaySettingsService;
+use App\Services\ManualCryptoInvoiceService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -72,6 +74,7 @@ class CheckoutSubmission
         }
 
         $flowPaySettings = app(FlowPaySettingsService::class);
+        $cryptoWallets = app(CryptoWalletSettingsService::class);
 
         // Legacy manual crypto must not be accepted while FlowPay hosted checkout is ready.
         // Do not silently remap slug — reject so the buyer re-selects crypto-flowpay.
@@ -87,6 +90,14 @@ class CheckoutSubmission
                     'payment_method' => $flowPaySettings->unavailableReason(),
                 ]);
             }
+        }
+
+        $manualCryptoAsset = ManualCryptoInvoiceService::assetForPaymentMethodSlug($payment->slug);
+
+        if ($manualCryptoAsset !== null && ! $cryptoWallets->canAccept($manualCryptoAsset)) {
+            throw ValidationException::withMessages([
+                'payment_method' => $cryptoWallets->unavailableReason($manualCryptoAsset),
+            ]);
         }
 
         $fieldValues = self::normalizeFieldValues($input['fields'] ?? []);

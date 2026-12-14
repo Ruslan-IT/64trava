@@ -12,9 +12,17 @@ class OrderPayment extends Model
 {
     public const METHOD_CARD_SBP = 'card-sbp';
 
+    public const METHOD_CRYPTO = 'crypto';
+
+    public const METHOD_CRYPTO_BTC = 'crypto-btc';
+
+    public const METHOD_CRYPTO_USDT = 'crypto-usdt';
+
     public const METHOD_CRYPTO_FLOWPAY = 'crypto-flowpay';
 
     public const PROVIDER_MANUAL = 'manual';
+
+    public const PROVIDER_MANUAL_CRYPTO = 'manual_crypto';
 
     public const PROVIDER_FLOWPAY = 'flowpay';
 
@@ -70,9 +78,14 @@ class OrderPayment extends Model
             || $this->payment_method === self::METHOD_CRYPTO_FLOWPAY;
     }
 
+    public function isManualCrypto(): bool
+    {
+        return $this->provider === self::PROVIDER_MANUAL_CRYPTO;
+    }
+
     public function allowsReceiptUpload(): bool
     {
-        if ($this->isFlowPay()) {
+        if ($this->isFlowPay() || $this->isManualCrypto()) {
             return false;
         }
 
@@ -88,6 +101,10 @@ class OrderPayment extends Model
             return false;
         }
 
+        if ($this->isManualCrypto()) {
+            return $this->status === OrderPaymentStatus::PENDING;
+        }
+
         return $this->status === OrderPaymentStatus::REVIEW
             && filled($this->receipt_path);
     }
@@ -98,8 +115,59 @@ class OrderPayment extends Model
             return false;
         }
 
+        if ($this->isManualCrypto()) {
+            return $this->status === OrderPaymentStatus::PENDING;
+        }
+
         return $this->status === OrderPaymentStatus::REVIEW
             && filled($this->receipt_path);
+    }
+
+    public function manualCryptoCreatedTelegramMessage(): string
+    {
+        $currency = strtoupper((string) $this->pay_currency);
+        $network = (string) data_get($this->payment_details, 'network', '');
+        if ($currency === 'USDT') {
+            $network = 'TRON (TRC-20)';
+        } elseif ($network === '') {
+            $network = 'Bitcoin';
+        }
+
+        $amountRub = number_format((float) $this->amount, 0, ',', ' ');
+        $createdAt = $this->created_at?->format('d.m.Y H:i') ?? now()->format('d.m.Y H:i');
+        $address = (string) data_get($this->payment_details, 'wallet_address', '');
+
+        return "Новый криптосчёт\n"
+            ."Заказ: {$this->order_number}\n"
+            ."Сумма заказа: {$amountRub} ₽\n"
+            ."Валюта: {$currency}\n"
+            ."К оплате: {$this->pay_amount} {$currency}\n"
+            ."Сеть: {$network}\n"
+            ."Адрес: {$address}\n"
+            ."Создан: {$createdAt}";
+    }
+
+    /**
+     * @return array{inline_keyboard: list<list<array{text: string, callback_data: string}>>}
+     */
+    public function paymentActionReplyMarkup(): array
+    {
+        return [
+            'inline_keyboard' => [
+                [
+                    [
+                        'text' => 'Оплата принята',
+                        'callback_data' => 'payment:confirm:'.$this->id,
+                    ],
+                ],
+                [
+                    [
+                        'text' => 'Оплата отклонена',
+                        'callback_data' => 'payment:reject:'.$this->id,
+                    ],
+                ],
+            ],
+        ];
     }
 
     public function tokenMatches(string $plainToken): bool
@@ -185,6 +253,73 @@ class OrderPayment extends Model
                 'fx_mode' => $fx['mode'] ?? null,
             ],
         ]);
+    }
+
+    /**
+     * Persist a manual crypto invoice with rates and wallet snapshot already calculated.
+     *
+     * @param  array{
+     *     pay_currency: string,
+     *     pay_amount: string,
+     *     amount_usd: float,
+     *     fx_rate: float,
+     *     fx_base_rate: float,
+     *     fx_markup_percent: float,
+     *     fx_source: string,
+     *     fx_fetched_at: \Illuminate\Support\Carbon|string,
+     *     fx_mode?: string|null,
+     *     btc_usd_rate?: float|null,
+     *     network: string,
+     *     wallet_address: string,
+     *     asset: string
+     * }  $invoice
+     * @return array{token: string, payment: self}
+     */
+    public static function createManualCryptoPending(
+        string $orderNumber,
+        float $amountRub,
+        CheckoutPaymentMethod $method,
+        array $invoice,
+    ): array {
+        $token = Str::random(64);
+
+        $payment = static::query()->create([
+            'order_number' => $orderNumber,
+            'amount' => $amountRub,
+            'payment_method' => $method->slug,
+            'provider' => self::PROVIDER_MANUAL_CRYPTO,
+            'charge_amount' => (float) $invoice['amount_usd'],
+            'charge_currency' => 'USD',
+            'fx_rate' => $invoice['fx_rate'],
+            'fx_source' => $invoice['fx_source'],
+            'fx_fetched_at' => $invoice['fx_fetched_at'],
+            'pay_currency' => $invoice['pay_currency'],
+            'pay_amount' => $invoice['pay_amount'],
+            'status' => OrderPaymentStatus::PENDING,
+            'access_token_hash' => hash('sha256', $token),
+            'payment_details' => [
+                'method_name' => $method->name,
+                'provider' => self::PROVIDER_MANUAL_CRYPTO,
+                'asset' => $invoice['asset'],
+                'network' => $invoice['network'],
+                'wallet_address' => $invoice['wallet_address'],
+                'amount_rub' => $amountRub,
+                'amount_usd' => (float) $invoice['amount_usd'],
+                'pay_currency' => $invoice['pay_currency'],
+                'pay_amount' => $invoice['pay_amount'],
+                'fx_base_rate' => $invoice['fx_base_rate'],
+                'fx_markup_percent' => $invoice['fx_markup_percent'],
+                'fx_effective_rate' => $invoice['fx_rate'],
+                'fx_source' => $invoice['fx_source'],
+                'fx_mode' => $invoice['fx_mode'] ?? null,
+                'btc_usd_rate' => $invoice['btc_usd_rate'] ?? null,
+            ],
+        ]);
+
+        return [
+            'token' => $token,
+            'payment' => $payment,
+        ];
     }
 
     /**
@@ -291,6 +426,12 @@ class OrderPayment extends Model
 
             if($paymentMethod === 'card-sbp'){
                 $paymentMethod = 'Перевод на карту СБП';
+            }
+            elseif($paymentMethod === self::METHOD_CRYPTO_BTC){
+                $paymentMethod = 'Bitcoin (BTC)';
+            }
+            elseif($paymentMethod === self::METHOD_CRYPTO_USDT){
+                $paymentMethod = 'USDT TRC-20';
             }
             elseif($paymentMethod === 'crypto-flowpay'){
                 $paymentMethod = 'Перевод криптовалютой';

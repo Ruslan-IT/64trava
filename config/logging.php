@@ -138,7 +138,7 @@ return [
         'telegram' => [
             'driver' => 'daily',
             'path' => storage_path('logs/telegram.log'),
-            'level' => 'error',
+            'level' => env('LOG_TELEGRAM_LEVEL', 'info'),
             'days' => 30,
         ],
 

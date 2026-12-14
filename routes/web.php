@@ -106,6 +106,14 @@ Route::post('/order/{orderNumber}/payment', [\App\Http\Controllers\OrderPaymentC
     ->where('orderNumber', 'ORD-[0-9]{8}-[0-9]{6}-[0-9]{3}')
     ->name('order.payment.upload');
 
+Route::get('/order/{orderNumber}/crypto-payment', [\App\Http\Controllers\OrderCryptoPaymentController::class, 'show'])
+    ->where('orderNumber', 'ORD-[0-9]{8}-[0-9]{6}-[0-9]{3}')
+    ->name('order.crypto-payment');
+
+Route::get('/order/{orderNumber}/crypto-payment/status', [\App\Http\Controllers\OrderCryptoPaymentController::class, 'status'])
+    ->where('orderNumber', 'ORD-[0-9]{8}-[0-9]{6}-[0-9]{3}')
+    ->name('order.crypto-payment.status');
+
 Route::post('/webhooks/flowpay', \App\Http\Controllers\FlowPayWebhookController::class)
     ->name('webhooks.flowpay');
 
