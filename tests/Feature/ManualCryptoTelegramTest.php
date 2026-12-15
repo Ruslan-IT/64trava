@@ -82,15 +82,24 @@ class ManualCryptoTelegramTest extends TestCase
                     && ($markup['inline_keyboard'][1][0]['text'] ?? null) === 'Оплата отклонена'
                     && str_starts_with((string) ($markup['inline_keyboard'][0][0]['callback_data'] ?? ''), 'payment:confirm:');
             })
-            ->andReturn(['status' => 200, 'body' => json_encode(['ok' => true])]);
+            ->andReturn(['status' => 200, 'body' => json_encode([
+                'ok' => true,
+                'result' => [
+                    'message_id' => 501,
+                    'chat' => ['id' => 955149250],
+                ],
+            ])]);
         $this->app->instance(TelegramService::class, $telegram);
 
-        app(ManualCryptoInvoiceService::class)->create(
+        $created = app(ManualCryptoInvoiceService::class)->create(
             'ORD-20261214-100100-101',
             1500,
             'btc',
             $this->method(OrderPayment::METHOD_CRYPTO_BTC),
         );
+
+        $this->assertSame(501, data_get($created['payment']->fresh()->payment_details, 'telegram_manager_message_id'));
+        $this->assertSame('955149250', data_get($created['payment']->fresh()->payment_details, 'telegram_manager_chat_id'));
     }
 
     public function test_new_usdt_invoice_notifies_manager(): void

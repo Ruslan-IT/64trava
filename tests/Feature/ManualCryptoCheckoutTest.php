@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Brand;
+use App\Models\CheckoutDeliveryMethod;
 use App\Models\CheckoutPaymentMethod;
 use App\Models\OrderPayment;
 use App\Models\Product;
@@ -88,6 +89,55 @@ class ManualCryptoCheckoutTest extends TestCase
 
         $this->assertContains(OrderPayment::METHOD_CRYPTO_USDT, $slugs);
         $this->assertNotContains(OrderPayment::METHOD_CRYPTO_BTC, $slugs);
+    }
+
+    public function test_unconfigured_wallets_hide_btc_and_usdt_for_every_delivery(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        app(CryptoWalletSettingsService::class)->forgetCache();
+
+        $this->assertFalse(app(CryptoWalletSettingsService::class)->canAcceptBtc());
+        $this->assertFalse(app(CryptoWalletSettingsService::class)->canAcceptUsdt());
+
+        foreach ($this->deliveryFixtures() as $fixture) {
+            $slugs = Livewire::test(\App\Livewire\CheckoutOptions::class)
+                ->set('selectedCityScope', $fixture['city'])
+                ->set('selectedDeliverySlug', $fixture['slug'])
+                ->instance()
+                ->availablePayments()
+                ->pluck('slug')
+                ->all();
+
+            $this->assertNotContains(OrderPayment::METHOD_CRYPTO_BTC, $slugs, $fixture['slug']);
+            $this->assertNotContains(OrderPayment::METHOD_CRYPTO_USDT, $slugs, $fixture['slug']);
+            $this->assertContains('card-sbp', $slugs, $fixture['slug']);
+        }
+    }
+
+    public function test_configured_wallets_show_btc_and_usdt_for_every_delivery(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        $this->configureWallets(btc: true, usdt: true);
+
+        foreach ($this->deliveryFixtures() as $fixture) {
+            $slugs = Livewire::test(\App\Livewire\CheckoutOptions::class)
+                ->set('selectedCityScope', $fixture['city'])
+                ->set('selectedDeliverySlug', $fixture['slug'])
+                ->instance()
+                ->availablePayments()
+                ->pluck('slug')
+                ->all();
+
+            $this->assertContains(OrderPayment::METHOD_CRYPTO_BTC, $slugs, $fixture['slug']);
+            $this->assertContains(OrderPayment::METHOD_CRYPTO_USDT, $slugs, $fixture['slug']);
+            $this->assertContains('card-sbp', $slugs, $fixture['slug']);
+            $this->assertNotContains('crypto', $slugs, $fixture['slug']);
+        }
+
+        $this->assertSame(
+            CheckoutDeliveryMethod::query()->where('is_active', true)->count(),
+            count($this->deliveryFixtures()),
+        );
     }
 
     public function test_checkout_creates_btc_invoice_and_opens_payment_page(): void
@@ -313,6 +363,20 @@ class ManualCryptoCheckoutTest extends TestCase
             'usdt_address' => 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf',
             'btc_usd_rate' => $btcUsd,
         ]);
+    }
+
+    /**
+     * @return list<array{slug: string, city: string}>
+     */
+    private function deliveryFixtures(): array
+    {
+        return [
+            ['slug' => 'moscow-courier', 'city' => CheckoutCityScope::MOSCOW],
+            ['slug' => 'spb-courier', 'city' => CheckoutCityScope::SAINT_PETERSBURG],
+            ['slug' => 'tk-courier-address', 'city' => CheckoutCityScope::OTHER],
+            ['slug' => 'tk-pickup', 'city' => CheckoutCityScope::OTHER],
+            ['slug' => 'russian-post', 'city' => CheckoutCityScope::OTHER],
+        ];
     }
 
     private function putVariantInCart(): void

@@ -2,15 +2,17 @@
 
 namespace App\Filament\Pages;
 
+use App\Models\CryptoIncomingTransaction;
 use App\Models\OrderPayment;
+use App\Services\CryptoAmlCheckService;
 use App\Services\OrderExcelService;
+use App\Services\OrderPaymentActionService;
+use App\Support\CryptoAmlStatus;
 use App\Support\OrderPaymentStatus;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use App\Services\OrderPaymentActionService;
-
 
 class OrderDetails extends Page
 {
@@ -46,7 +48,16 @@ class OrderDetails extends Page
             return null;
         }
 
-        return OrderPayment::query()->find($this->orderPaymentId);
+        return OrderPayment::query()
+            ->with([
+                'cryptoIncomingTransactions.latestAmlCheck',
+            ])
+            ->find($this->orderPaymentId);
+    }
+
+    public function getCryptoIncomingProperty(): ?CryptoIncomingTransaction
+    {
+        return $this->orderPayment?->primaryCryptoIncoming();
     }
 
     public function confirmPayment(OrderPaymentActionService $service): void
@@ -87,6 +98,64 @@ class OrderDetails extends Page
             ->send();
     }
 
+    /**
+     * Explicit paid GetBlock AML run for the matched incoming TX.
+     */
+    public function runCryptoAmlCheck(CryptoAmlCheckService $aml, bool $force = false): void
+    {
+        $payment = $this->orderPayment;
+        abort_unless($payment && $payment->isManualCrypto(), 404);
+
+        $incoming = $payment->primaryCryptoIncoming();
+        abort_unless($incoming && $incoming->isAssigned(), 404);
+
+        $result = $aml->checkIncoming($incoming, $force);
+        $this->syncOrderPayment($payment->order_number);
+
+        if ($result['skipped']) {
+            Notification::make()
+                ->warning()
+                ->title('AML не запущена')
+                ->body($result['message'] ?? 'Проверка пропущена (уже выполнена или занята).')
+                ->send();
+
+            return;
+        }
+
+        $notification = Notification::make()
+            ->title($result['billed'] ? 'AML выполнена (платный запрос)' : 'AML завершена без списания')
+            ->body(CryptoAmlStatus::label($result['status']));
+
+        if ($result['status'] === CryptoAmlStatus::CLEAN) {
+            $notification->success();
+        } else {
+            $notification->warning();
+        }
+
+        $notification->send();
+    }
+
+    /**
+     * Mark stuck CHECKING as UNKNOWN without a new GetBlock HTTP call.
+     */
+    public function abandonCryptoAmlChecking(CryptoAmlCheckService $aml): void
+    {
+        $payment = $this->orderPayment;
+        abort_unless($payment && $payment->isManualCrypto(), 404);
+
+        $incoming = $payment->primaryCryptoIncoming();
+        abort_unless($incoming && $incoming->isAssigned(), 404);
+
+        $result = $aml->abandonUnresolvedChecking($incoming);
+        $this->syncOrderPayment($payment->order_number);
+
+        Notification::make()
+            ->warning()
+            ->title('AML: '.CryptoAmlStatus::label($result['status']))
+            ->body($result['message'] ?? '')
+            ->send();
+    }
+
     public function downloadReceipt(): StreamedResponse
     {
         $payment = $this->orderPayment;
@@ -112,6 +181,17 @@ class OrderDetails extends Page
         return OrderPaymentStatus::label($payment->status);
     }
 
+    public function cryptoConfirmConfirmText(): string
+    {
+        $warning = $this->orderPayment?->cryptoConfirmWarning();
+
+        if ($warning) {
+            return $warning.' Подтвердить поступление оплаты?';
+        }
+
+        return 'Подтвердить поступление оплаты по этому заказу?';
+    }
+
     private function syncOrderPayment(string $orderNumber): void
     {
         $payment = OrderPayment::query()
@@ -120,10 +200,4 @@ class OrderDetails extends Page
 
         $this->orderPaymentId = $payment?->id;
     }
-
-    public function boot(OrderPaymentActionService $service): void
-    {
-        //
-    }
-
 }

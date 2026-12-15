@@ -228,6 +228,35 @@ class TelegramService
     }
 
     /**
+     * Update text of an existing manager message (keeps confirm/reject markup when passed).
+     *
+     * @return array{status: int, body: string}
+     */
+    public function editMessageText(
+        string $chatId,
+        int $messageId,
+        string $text,
+        ?array $replyMarkup = null,
+    ): array {
+        $data = [
+            'chat_id' => $chatId,
+            'message_id' => $messageId,
+            'text' => $text,
+        ];
+
+        if ($replyMarkup !== null) {
+            $data['reply_markup'] = json_encode($replyMarkup, JSON_UNESCAPED_UNICODE);
+        }
+
+        $response = Http::timeout(15)->post($this->apiUrl('editMessageText'), $data);
+
+        return [
+            'status' => $response->status(),
+            'body' => $response->body(),
+        ];
+    }
+
+    /**
      * @return array{status: int, body: string}
      */
     public function getWebhookInfo(): array

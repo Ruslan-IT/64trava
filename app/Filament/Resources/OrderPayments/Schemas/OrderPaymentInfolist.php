@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\OrderPayments\Schemas;
 
+use App\Models\OrderPayment;
+use App\Support\CryptoAmlStatus;
 use App\Support\OrderPaymentStatus;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
@@ -62,7 +64,7 @@ class OrderPaymentInfolist
                         ->label('Способ оплаты'),
 
                     TextEntry::make('status')
-                        ->label('Статус')
+                        ->label('Статус оплаты')
                         ->formatStateUsing(fn (string $state): string => OrderPaymentStatus::label($state)),
 
                     TextEntry::make('created_at')
@@ -95,7 +97,98 @@ class OrderPaymentInfolist
                 ])
                 ->columns(2),
 
+            Section::make('Входящая криптотранзакция и AML')
+                ->visible(fn (OrderPayment $record): bool => $record->isManualCrypto())
+                ->schema([
+                    TextEntry::make('crypto_asset')
+                        ->label('Валюта')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->assetLabel() ?? '—'),
+
+                    TextEntry::make('crypto_network')
+                        ->label('Сеть')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->networkLabel()
+                            ?? (string) data_get($record->payment_details, 'network', '—')),
+
+                    TextEntry::make('crypto_amount')
+                        ->label('Сумма TX')
+                        ->state(function (OrderPayment $record): string {
+                            $tx = $record->primaryCryptoIncoming();
+
+                            return $tx ? ($tx->amount.' '.$tx->assetLabel()) : '—';
+                        }),
+
+                    TextEntry::make('crypto_txid')
+                        ->label('TXID')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->txid ?? '—')
+                        ->columnSpanFull(),
+
+                    TextEntry::make('crypto_to_address')
+                        ->label('Адрес получения')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->to_address
+                            ?? (string) data_get($record->payment_details, 'wallet_address', '—'))
+                        ->columnSpanFull(),
+
+                    TextEntry::make('crypto_confirmations')
+                        ->label('Подтверждения')
+                        ->state(fn (OrderPayment $record): string => (string) ($record->primaryCryptoIncoming()?->confirmations ?? '—')),
+
+                    TextEntry::make('crypto_detected_at')
+                        ->label('Обнаружена')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->detected_at?->format('d.m.Y H:i') ?? '—'),
+
+                    TextEntry::make('crypto_match_status')
+                        ->label('Статус сопоставления')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->matchStatusLabel() ?? 'не сопоставлена'),
+
+                    TextEntry::make('crypto_aml_status')
+                        ->label('Статус AML')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()
+                            ? CryptoAmlStatus::label($record->primaryCryptoIncoming()->aml_status)
+                            : CryptoAmlStatus::label(CryptoAmlStatus::NONE)),
+
+                    TextEntry::make('crypto_risk_score')
+                        ->label('riskScore GetBlock')
+                        ->state(fn (OrderPayment $record): string => (string) ($record->primaryCryptoIncoming()?->aml_risk_score ?? '—')),
+
+                    TextEntry::make('crypto_provider_category')
+                        ->label('Provider category')
+                        ->state(function (OrderPayment $record): string {
+                            $tx = $record->primaryCryptoIncoming();
+                            if (! $tx || ! filled($tx->aml_provider_category)) {
+                                return '—';
+                            }
+
+                            return $tx->aml_provider_category.' ('.$tx->providerCategoryLabel().')';
+                        }),
+
+                    TextEntry::make('crypto_report_id')
+                        ->label('reportId')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->latestAmlCheck?->report_id ?? '—')
+                        ->columnSpanFull(),
+
+                    TextEntry::make('crypto_aml_checked_at')
+                        ->label('AML проверено')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->aml_checked_at?->format('d.m.Y H:i') ?? '—'),
+
+                    TextEntry::make('crypto_explorer')
+                        ->label('Explorer')
+                        ->state(fn (OrderPayment $record): ?string => $record->primaryCryptoIncoming()?->explorerUrl())
+                        ->url(fn (OrderPayment $record): ?string => $record->primaryCryptoIncoming()?->explorerUrl())
+                        ->openUrlInNewTab()
+                        ->placeholder('—')
+                        ->columnSpanFull(),
+
+                    TextEntry::make('crypto_aml_warning')
+                        ->label('Предупреждение AML')
+                        ->state(fn (OrderPayment $record): string => CryptoAmlStatus::managerWarning(
+                            $record->primaryCryptoIncoming()?->aml_status
+                        ) ?? '—')
+                        ->columnSpanFull(),
+                ])
+                ->columns(2),
+
             Section::make('Реквизиты на момент оформления')
+                ->visible(fn (OrderPayment $record): bool => ! $record->isManualCrypto() && ! $record->isFlowPay())
                 ->schema([
                     TextEntry::make('payment_details.recipient_name')
                         ->label('Получатель')

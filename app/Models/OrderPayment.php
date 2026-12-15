@@ -2,9 +2,12 @@
 
 namespace App\Models;
 
+use App\Support\CryptoAmlStatus;
 use App\Support\OrderPaymentStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -65,6 +68,61 @@ class OrderPayment extends Model
     public function confirmedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'confirmed_by');
+    }
+
+    public function cryptoIncomingTransactions(): HasMany
+    {
+        return $this->hasMany(CryptoIncomingTransaction::class);
+    }
+
+    public function latestCryptoIncoming(): HasOne
+    {
+        return $this->hasOne(CryptoIncomingTransaction::class)->latestOfMany('matched_at');
+    }
+
+    public function primaryCryptoIncoming(): ?CryptoIncomingTransaction
+    {
+        $related = $this->relationLoaded('cryptoIncomingTransactions')
+            ? $this->cryptoIncomingTransactions
+            : $this->cryptoIncomingTransactions()->orderByDesc('matched_at')->orderByDesc('id')->get();
+
+        return $related->first(fn (CryptoIncomingTransaction $tx) => $tx->isAssigned())
+            ?? $related->first();
+    }
+
+    /**
+     * Warning text when confirming a crypto payment that has elevated AML signals.
+     */
+    public function cryptoConfirmWarning(): ?string
+    {
+        if (! $this->isManualCrypto()) {
+            return null;
+        }
+
+        $incoming = $this->primaryCryptoIncoming();
+        if ($incoming === null) {
+            return 'Входящая криптотранзакция ещё не сопоставлена. Подтверждайте только если уверены в поступлении.';
+        }
+
+        if ($incoming->aml_status === CryptoAmlStatus::CHECKING) {
+            return CryptoAmlStatus::managerWarning(CryptoAmlStatus::CHECKING)
+                ?? 'AML-проверка ещё выполняется. Дождитесь результата или подтвердите осознанно.';
+        }
+
+        if (CryptoAmlStatus::requiresManagerAttention($incoming->aml_status)) {
+            return CryptoAmlStatus::managerWarning($incoming->aml_status)
+                ?? 'Проверьте результат AML перед подтверждением.';
+        }
+
+        if ($incoming->aml_status === CryptoAmlStatus::CLEAN) {
+            return CryptoAmlStatus::managerWarning(CryptoAmlStatus::CLEAN);
+        }
+
+        if (in_array($incoming->aml_status, [CryptoAmlStatus::NONE, CryptoAmlStatus::PENDING], true)) {
+            return CryptoAmlStatus::managerWarning(CryptoAmlStatus::PENDING);
+        }
+
+        return null;
     }
 
     public function statusLabel(): string

@@ -42,4 +42,33 @@ return [
         'webhook_secret' => env('TELEGRAM_WEBHOOK_SECRET'),
     ],
 
+    'mempool' => [
+        'base_url' => env('MEMPOOL_BASE_URL', 'https://mempool.space'),
+    ],
+
+    'trongrid' => [
+        'base_url' => env('TRONGRID_BASE_URL', 'https://api.trongrid.io'),
+        'api_key' => env('TRONGRID_API_KEY'),
+    ],
+
+    /*
+    | GetBlock Crypto AML (paid per successful tx-check). Not used for chain monitoring.
+    | @see https://docs.getblock.io/crypto-aml/run-check-via-api
+    */
+    'getblock_aml' => [
+        'base_url' => env('GETBLOCK_AML_BASE_URL', 'https://services.getblock.io/v1/aml'),
+        'api_token' => env('GETBLOCK_AML_API_TOKEN'),
+        'timeout' => (int) env('GETBLOCK_AML_TIMEOUT', 30),
+        // Shop policy aligned with GetBlock bands by default:
+        // 0–24 Low → clean; 25–49 Medium → review; 50–100 High/Very high → suspicious.
+        // Low is NOT a guarantee of safety — manager still confirms payment.
+        'clean_max_score' => (int) env('GETBLOCK_AML_CLEAN_MAX_SCORE', 24),
+        'suspicious_min_score' => (int) env('GETBLOCK_AML_SUSPICIOUS_MIN_SCORE', 50),
+        // Reclaim abandoned "checking" claims after this many seconds.
+        'checking_stale_seconds' => (int) env('GETBLOCK_AML_CHECKING_STALE_SECONDS', 120),
+    ],
+
+
 ];
+
+

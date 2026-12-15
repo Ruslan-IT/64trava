@@ -4,7 +4,9 @@ namespace App\Filament\Resources\OrderPayments\Pages;
 
 use App\Filament\Resources\OrderPayments\OrderPaymentResource;
 use App\Models\OrderPayment;
+use App\Services\CryptoAmlCheckService;
 use App\Services\OrderPaymentActionService;
+use App\Support\CryptoAmlStatus;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
@@ -31,10 +33,87 @@ class ViewOrderPayment extends ViewRecord
                     return Storage::disk('local')->download($record->receipt_path);
                 }),
 
+            Action::make('runAmlCheck')
+                ->label('Запустить AML (платно)')
+                ->color('warning')
+                ->requiresConfirmation()
+                ->modalHeading('Платный AML-запрос GetBlock')
+                ->modalDescription('Будет выполнен платный tx-check. Запрос только для сопоставленной транзакции. Оплата заказа автоматически не подтверждается.')
+                ->modalSubmitActionLabel('Запустить платно')
+                ->visible(function (OrderPayment $record): bool {
+                    if (! $record->isManualCrypto()) {
+                        return false;
+                    }
+
+                    $incoming = $record->primaryCryptoIncoming();
+
+                    return $incoming
+                        && $incoming->isAssigned()
+                        && ! in_array($incoming->aml_status, CryptoAmlStatus::terminalBilled(), true)
+                        && $incoming->aml_status !== CryptoAmlStatus::CHECKING;
+                })
+                ->action(function (OrderPayment $record, CryptoAmlCheckService $aml): void {
+                    $this->executeAml($record, $aml, force: false);
+                }),
+
+            Action::make('resolveStaleAml')
+                ->label('Снять зависание AML')
+                ->color('gray')
+                ->requiresConfirmation()
+                ->modalHeading('Снять зависание CHECKING')
+                ->modalDescription('Если проверка зависла после возможного списания GetBlock, статус станет UNKNOWN без нового HTTP-запроса. Повторный платный запрос — отдельным действием.')
+                ->modalSubmitActionLabel('Снять зависание')
+                ->visible(function (OrderPayment $record): bool {
+                    if (! $record->isManualCrypto()) {
+                        return false;
+                    }
+
+                    $incoming = $record->primaryCryptoIncoming();
+
+                    return $incoming
+                        && $incoming->isAssigned()
+                        && $incoming->aml_status === CryptoAmlStatus::CHECKING;
+                })
+                ->action(function (OrderPayment $record, CryptoAmlCheckService $aml): void {
+                    $incoming = $record->primaryCryptoIncoming();
+                    abort_unless($incoming, 404);
+                    $result = $aml->abandonUnresolvedChecking($incoming);
+                    $record->refresh();
+                    Notification::make()
+                        ->title('AML: '.CryptoAmlStatus::label($result['status']))
+                        ->body($result['message'] ?? '')
+                        ->warning()
+                        ->send();
+                }),
+
+            Action::make('rerunAmlCheck')
+                ->label('Повторная AML (платно)')
+                ->color('danger')
+                ->requiresConfirmation()
+                ->modalHeading('Повторная платная AML-проверка')
+                ->modalDescription('GetBlock AML не документирует Idempotency-Key: повторный запрос может списать баланс снова. Продолжайте только осознанно.')
+                ->modalSubmitActionLabel('Повторить платно')
+                ->visible(function (OrderPayment $record): bool {
+                    if (! $record->isManualCrypto()) {
+                        return false;
+                    }
+
+                    $incoming = $record->primaryCryptoIncoming();
+
+                    return $incoming
+                        && $incoming->isAssigned()
+                        && in_array($incoming->aml_status, CryptoAmlStatus::terminalBilled(), true);
+                })
+                ->action(function (OrderPayment $record, CryptoAmlCheckService $aml): void {
+                    $this->executeAml($record, $aml, force: true);
+                }),
+
             Action::make('confirmPayment')
                 ->label('Подтвердить оплату')
                 ->color('success')
                 ->requiresConfirmation()
+                ->modalDescription(fn (OrderPayment $record): string => $record->cryptoConfirmWarning()
+                    ?? 'Подтвердить поступление оплаты?')
                 ->visible(fn (OrderPayment $record): bool => $record->canBeConfirmed())
                 ->action(function (OrderPayment $record, OrderPaymentActionService $service): void {
                     $admin = auth()->user();
@@ -70,5 +149,41 @@ class ViewOrderPayment extends ViewRecord
                         ->send();
                 }),
         ];
+    }
+
+    private function executeAml(OrderPayment $record, CryptoAmlCheckService $aml, bool $force): void
+    {
+        $incoming = $record->primaryCryptoIncoming();
+        abort_unless($incoming && $incoming->isAssigned(), 404);
+
+        $result = $aml->checkIncoming($incoming, $force);
+        $record->refresh();
+        $this->refreshFormData([
+            'status',
+            'payment_details',
+            'paid_at',
+        ]);
+
+        if ($result['skipped']) {
+            Notification::make()
+                ->warning()
+                ->title('AML не запущена')
+                ->body($result['message'] ?? 'Проверка пропущена.')
+                ->send();
+
+            return;
+        }
+
+        $notification = Notification::make()
+            ->title($result['billed'] ? 'AML выполнена (платный запрос)' : 'AML завершена без списания')
+            ->body(CryptoAmlStatus::label($result['status']));
+
+        if ($result['status'] === CryptoAmlStatus::CLEAN) {
+            $notification->success();
+        } else {
+            $notification->warning();
+        }
+
+        $notification->send();
     }
 }

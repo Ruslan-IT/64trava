@@ -1,0 +1,411 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\CryptoAddressMonitor;
+use App\Models\CryptoIncomingTransaction;
+use App\Models\OrderPayment;
+use App\Support\CryptoAmlStatus;
+use App\Support\OrderPaymentStatus;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+class CryptoIncomingMatcherService
+{
+    /** Clock skew allowance between invoice creation and chain timestamp. */
+    public const CREATED_SKEW_SECONDS = 120;
+
+    public function __construct(
+        private readonly CryptoAddressMonitorService $monitors,
+        private readonly ManualCryptoManagerNotifyService $managerNotify,
+    ) {}
+
+    /**
+     * @return array{matched: int, partial: int, over: int, late: int, ambiguous: int, skipped: int}
+     */
+    public function matchPending(string $asset = 'all'): array
+    {
+        $asset = strtolower(trim($asset));
+        $stats = [
+            'matched' => 0,
+            'partial' => 0,
+            'over' => 0,
+            'late' => 0,
+            'ambiguous' => 0,
+            'skipped' => 0,
+        ];
+
+        $query = CryptoIncomingTransaction::query()
+            ->where('match_status', CryptoIncomingTransaction::MATCH_UNMATCHED)
+            ->whereNull('order_payment_id')
+            ->orderBy('occurred_at')
+            ->orderBy('id');
+
+        if (in_array($asset, [CryptoIncomingTransaction::ASSET_BTC, CryptoIncomingTransaction::ASSET_USDT], true)) {
+            $query->where('asset', $asset);
+        }
+
+        foreach ($query->cursor() as $tx) {
+            $result = $this->matchOne($tx);
+            $stats[$result] = ($stats[$result] ?? 0) + 1;
+        }
+
+        return $stats;
+    }
+
+    /**
+     * @return 'matched'|'partial'|'over'|'late'|'ambiguous'|'skipped'
+     */
+    public function matchOne(CryptoIncomingTransaction $tx): string
+    {
+        if ($tx->order_payment_id !== null
+            || $tx->match_status !== CryptoIncomingTransaction::MATCH_UNMATCHED
+        ) {
+            return 'skipped';
+        }
+
+        $monitor = CryptoAddressMonitor::query()
+            ->where('asset', $tx->asset)
+            ->where('address', $tx->to_address)
+            ->first();
+
+        if ($monitor === null) {
+            $monitor = $this->monitors->ensure($tx->asset, $tx->to_address);
+        }
+
+        if ($this->monitors->isBeforeMonitor($tx->occurred_at, $monitor)) {
+            $tx->forceFill([
+                'match_status' => CryptoIncomingTransaction::MATCH_IGNORED_OLD,
+                'match_note' => 'before monitored_from_at',
+            ])->save();
+
+            return 'skipped';
+        }
+
+        $candidates = $this->candidatePayments($tx);
+
+        if ($candidates->isEmpty()) {
+            return 'skipped';
+        }
+
+        $decimals = $tx->asset === CryptoIncomingTransaction::ASSET_BTC ? 8 : 6;
+        $txMinor = $this->toMinor($tx->amount, $decimals);
+
+        if ($txMinor === null || $this->compareMinor($txMinor, '0') <= 0) {
+            return 'skipped';
+        }
+
+        $exact = [];
+        $open = [];
+
+        foreach ($candidates as $payment) {
+            $allocated = $this->allocatedMinor($payment, $decimals);
+            $expected = $this->toMinor((string) $payment->pay_amount, $decimals);
+            if ($expected === null) {
+                continue;
+            }
+
+            $remaining = $this->subMinor($expected, $allocated);
+            if ($this->compareMinor($remaining, '0') <= 0) {
+                continue;
+            }
+
+            $open[] = ['payment' => $payment, 'remaining' => $remaining, 'expected' => $expected];
+
+            if ($this->compareMinor($txMinor, $remaining) === 0) {
+                $exact[] = $payment;
+            }
+        }
+
+        if (count($exact) > 1) {
+            $tx->forceFill([
+                'match_status' => CryptoIncomingTransaction::MATCH_AMBIGUOUS,
+                'match_note' => 'multiple invoices with same remaining amount',
+            ])->save();
+
+            return 'ambiguous';
+        }
+
+        if (count($exact) === 1) {
+            return $this->assignAndNotify($tx, $exact[0]);
+        }
+
+        // Shared-address safety: partial/over only when a single open invoice is in the window.
+        if (count($open) !== 1) {
+            if (count($open) > 1) {
+                $tx->forceFill([
+                    'match_status' => CryptoIncomingTransaction::MATCH_AMBIGUOUS,
+                    'match_note' => 'multiple open invoices; need exact amount',
+                ])->save();
+
+                return 'ambiguous';
+            }
+
+            return 'skipped';
+        }
+
+        return $this->assignAndNotify($tx, $open[0]['payment']);
+    }
+
+    /**
+     * @return 'matched'|'partial'|'over'|'late'|'skipped'
+     */
+    private function assignAndNotify(CryptoIncomingTransaction $tx, OrderPayment $payment): string
+    {
+        $result = $this->assign($tx, $payment);
+
+        if (in_array($result, ['matched', 'partial', 'over', 'late'], true)) {
+            try {
+                $freshTx = $tx->fresh(['latestAmlCheck']);
+                $freshPayment = $payment->fresh();
+                if ($freshTx && $freshPayment) {
+                    $this->managerNotify->notifyMatchedOnce($freshPayment, $freshTx);
+                }
+            } catch (\Throwable $exception) {
+                Log::channel('telegram')->error('notifyMatchedOnce failed after crypto match', [
+                    'txid' => $tx->txid,
+                    'exception' => $exception->getMessage(),
+                ]);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, OrderPayment>
+     */
+    private function candidatePayments(CryptoIncomingTransaction $tx)
+    {
+        $currency = $tx->asset === CryptoIncomingTransaction::ASSET_BTC ? 'BTC' : 'USDT';
+        $occurredAt = $tx->occurred_at ?? $tx->detected_at ?? now();
+
+        return OrderPayment::query()
+            ->where('provider', OrderPayment::PROVIDER_MANUAL_CRYPTO)
+            ->whereIn('status', [
+                OrderPaymentStatus::PENDING,
+                OrderPaymentStatus::UNDERPAID,
+            ])
+            ->where('pay_currency', $currency)
+            ->where('payment_details->wallet_address', $tx->to_address)
+            ->where('created_at', '<=', $occurredAt->copy()->addSeconds(self::CREATED_SKEW_SECONDS))
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+    }
+
+    private function allocatedMinor(OrderPayment $payment, int $decimals): string
+    {
+        $rows = CryptoIncomingTransaction::query()
+            ->where('order_payment_id', $payment->id)
+            ->whereIn('match_status', [
+                CryptoIncomingTransaction::MATCH_MATCHED,
+                CryptoIncomingTransaction::MATCH_PARTIAL,
+                CryptoIncomingTransaction::MATCH_OVER,
+                CryptoIncomingTransaction::MATCH_LATE,
+            ])
+            ->pluck('amount');
+
+        $sum = '0';
+        foreach ($rows as $amount) {
+            $minor = $this->toMinor((string) $amount, $decimals);
+            if ($minor === null) {
+                continue;
+            }
+            $sum = $this->addMinor($sum, $minor);
+        }
+
+        return $sum;
+    }
+
+    /**
+     * Lock payment + tx, recompute remaining, then assign.
+     * OrderPayment status is never changed here.
+     *
+     * @return 'matched'|'partial'|'over'|'late'|'skipped'
+     */
+    private function assign(CryptoIncomingTransaction $tx, OrderPayment $payment): string
+    {
+        return DB::transaction(function () use ($tx, $payment) {
+            $lockedTx = CryptoIncomingTransaction::query()
+                ->whereKey($tx->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($lockedTx === null
+                || $lockedTx->order_payment_id !== null
+                || $lockedTx->match_status !== CryptoIncomingTransaction::MATCH_UNMATCHED
+            ) {
+                return 'skipped';
+            }
+
+            $lockedPayment = OrderPayment::query()
+                ->whereKey($payment->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($lockedPayment === null
+                || ! in_array($lockedPayment->status, [
+                    OrderPaymentStatus::PENDING,
+                    OrderPaymentStatus::UNDERPAID,
+                ], true)
+            ) {
+                return 'skipped';
+            }
+
+            // One TXID must never be linked to two invoices.
+            $already = CryptoIncomingTransaction::query()
+                ->where('asset', $lockedTx->asset)
+                ->where('txid', $lockedTx->txid)
+                ->whereNotNull('order_payment_id')
+                ->where('id', '!=', $lockedTx->id)
+                ->exists();
+
+            if ($already) {
+                Log::warning('crypto.match.txid_already_assigned', [
+                    'txid' => $lockedTx->txid,
+                    'asset' => $lockedTx->asset,
+                ]);
+
+                return 'skipped';
+            }
+
+            $decimals = $lockedTx->asset === CryptoIncomingTransaction::ASSET_BTC ? 8 : 6;
+            $txMinor = $this->toMinor($lockedTx->amount, $decimals);
+            $expected = $this->toMinor((string) $lockedPayment->pay_amount, $decimals);
+
+            if ($txMinor === null || $expected === null || $this->compareMinor($txMinor, '0') <= 0) {
+                return 'skipped';
+            }
+
+            // Re-read allocations only after both locks are held.
+            $allocated = $this->allocatedMinor($lockedPayment, $decimals);
+            $remaining = $this->subMinor($expected, $allocated);
+
+            if ($this->compareMinor($remaining, '0') <= 0) {
+                return 'skipped';
+            }
+
+            $cmp = $this->compareMinor($txMinor, $remaining);
+            if ($cmp === 0) {
+                $finalStatus = CryptoIncomingTransaction::MATCH_MATCHED;
+                $finalNote = 'exact remaining';
+            } elseif ($cmp < 0) {
+                $finalStatus = CryptoIncomingTransaction::MATCH_PARTIAL;
+                $finalNote = 'partial toward remaining';
+            } else {
+                $finalStatus = CryptoIncomingTransaction::MATCH_OVER;
+                $finalNote = 'over remaining';
+            }
+
+            if ($lockedPayment->expires_at !== null
+                && $lockedTx->occurred_at !== null
+                && $lockedTx->occurred_at->gt($lockedPayment->expires_at)
+            ) {
+                $finalStatus = CryptoIncomingTransaction::MATCH_LATE;
+                $finalNote .= '; after expires_at';
+            }
+
+            $lockedTx->forceFill([
+                'match_status' => $finalStatus,
+                'order_payment_id' => $lockedPayment->id,
+                'matched_at' => now(),
+                'match_note' => $finalNote,
+            ])->save();
+
+            // Eligible for explicit AML later — does not call GetBlock.
+            if (in_array($lockedTx->aml_status, [CryptoAmlStatus::NONE, null, ''], true)) {
+                $lockedTx->forceFill([
+                    'aml_status' => CryptoAmlStatus::PENDING,
+                ])->save();
+            }
+
+            return match ($finalStatus) {
+                CryptoIncomingTransaction::MATCH_PARTIAL => 'partial',
+                CryptoIncomingTransaction::MATCH_OVER => 'over',
+                CryptoIncomingTransaction::MATCH_LATE => 'late',
+                default => 'matched',
+            };
+        });
+    }
+
+    private function toMinor(string $amount, int $decimals): ?string
+    {
+        $amount = trim($amount);
+        if ($amount === '' || ! preg_match('/^(?:0|[1-9]\d*)(?:\.\d+)?$/', $amount)) {
+            return null;
+        }
+
+        [$whole, $fraction] = array_pad(explode('.', $amount, 2), 2, '');
+        $fraction = substr(str_pad($fraction, $decimals, '0', STR_PAD_RIGHT), 0, $decimals);
+
+        $minor = ltrim($whole.$fraction, '0');
+
+        return $minor === '' ? '0' : $minor;
+    }
+
+    private function compareMinor(string $a, string $b): int
+    {
+        $a = ltrim($a, '0');
+        $b = ltrim($b, '0');
+        $a = $a === '' ? '0' : $a;
+        $b = $b === '' ? '0' : $b;
+
+        if (strlen($a) !== strlen($b)) {
+            return strlen($a) <=> strlen($b);
+        }
+
+        return strcmp($a, $b);
+    }
+
+    private function addMinor(string $a, string $b): string
+    {
+        $a = strrev($a);
+        $b = strrev($b);
+        $max = max(strlen($a), strlen($b));
+        $carry = 0;
+        $out = '';
+
+        for ($i = 0; $i < $max; $i++) {
+            $sum = $carry + (int) ($a[$i] ?? '0') + (int) ($b[$i] ?? '0');
+            $out .= (string) ($sum % 10);
+            $carry = intdiv($sum, 10);
+        }
+
+        if ($carry > 0) {
+            $out .= (string) $carry;
+        }
+
+        $result = ltrim(strrev($out), '0');
+
+        return $result === '' ? '0' : $result;
+    }
+
+    private function subMinor(string $a, string $b): string
+    {
+        if ($this->compareMinor($a, $b) < 0) {
+            return '0';
+        }
+
+        $a = strrev($a);
+        $b = strrev($b);
+        $max = strlen($a);
+        $borrow = 0;
+        $out = '';
+
+        for ($i = 0; $i < $max; $i++) {
+            $digit = (int) $a[$i] - (int) ($b[$i] ?? '0') - $borrow;
+            if ($digit < 0) {
+                $digit += 10;
+                $borrow = 1;
+            } else {
+                $borrow = 0;
+            }
+            $out .= (string) $digit;
+        }
+
+        $result = ltrim(strrev($out), '0');
+
+        return $result === '' ? '0' : $result;
+    }
+}

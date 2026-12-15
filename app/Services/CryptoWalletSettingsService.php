@@ -160,6 +160,12 @@ class CryptoWalletSettingsService
         $record->save();
         $this->forgetCache();
 
+        // Start/refresh monitor windows for configured shop addresses (does not wipe tx history).
+        app(CryptoAddressMonitorService::class)->syncFromWalletSettings([
+            'btc_address' => $btcAddress,
+            'usdt_address' => $usdtAddress,
+        ]);
+
         return $record->fresh();
     }
 

@@ -47,7 +47,9 @@ class Orders extends Page
                 $payment->order_number => [
                     'status' => $payment->status,
                     'label' => OrderPaymentStatus::label($payment->status),
-                    'method' => $payment->isFlowPay() ? 'FlowPay' : 'СБП',
+                    'method' => $payment->isFlowPay()
+                        ? 'FlowPay'
+                        : ($payment->isManualCrypto() ? 'Крипта' : 'СБП'),
                 ],
             ])
             ->all();

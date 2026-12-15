@@ -18,106 +18,116 @@
         $currencyTitle = $currency === 'USDT' ? 'USDT' : 'Bitcoin (BTC)';
     @endphp
 
-    <div class="container">
-        <div class="checkout__title">
-            <h1>Оплата криптовалютой</h1>
-        </div>
+    <div class="order-crypto-page">
+        <div class="container order-crypto-page__container">
+            <section class="order-crypto-shell order-payment order-crypto-payment">
+                <header class="order-crypto-shell__header">
+                    <h1 class="order-crypto-shell__title">Оплата криптовалютой</h1>
+                    <p class="order-crypto-shell__order">
+                        Заказ <strong>{{ $payment->order_number }}</strong>
+                    </p>
+                </header>
 
-        <section class="checkout-section order-payment order-crypto-payment">
-            <h2 class="section-title">Заказ {{ $payment->order_number }}</h2>
-
-            <div class="order-payment__summary">
-                <p class="order-payment__row">
-                    <span>Валюта</span>
-                    <strong>{{ $currencyTitle }}</strong>
-                </p>
-                <p class="order-payment__row">
-                    <span>Сеть</span>
-                    <strong>{{ $networkLabel }}</strong>
-                </p>
-                <p class="order-payment__row">
-                    <span>Сумма к оплате</span>
-                    <strong class="order-crypto-payment__amount">{{ $amountLabel }} {{ $currency }}</strong>
-                </p>
-                <p class="order-payment__row">
-                    <span>Статус</span>
-                    <strong id="crypto-payment-status-label">{{ $payment->statusLabel() }}</strong>
-                </p>
-            </div>
-
-            <p class="order-crypto-payment__note">
-                Сумма в криптовалюте рассчитана по текущему курсу на момент создания счёта.
-            </p>
-
-            <div
-                id="crypto-payment-status-box"
-                class="order-payment__notice
-                    @if($isPaid) order-payment__notice--success
-                    @elseif($isRejected) order-payment__notice--error
-                    @endif"
-                @if($isPending) style="display:none" @endif
-            >
-                <span id="crypto-payment-status-text">
-                    @if($isPaid)
-                        Оплата принята. Спасибо за заказ!
-                    @elseif($isRejected)
-                        Оплата отклонена@if(filled($payment->rejection_reason)): {{ $payment->rejection_reason }}@endif
-                    @endif
-                </span>
-            </div>
-
-            @if($isPending)
-                <div class="order-payment__notice" id="crypto-payment-pending-box">
-                    Ожидание оплаты. После перевода дождитесь подтверждения менеджером.
+                <div class="order-crypto-shell__status-row">
+                    <span class="order-crypto-shell__status-caption">Статус оплаты</span>
+                    <strong
+                        id="crypto-payment-status-label"
+                        class="order-crypto-shell__status-value
+                            @if($isPaid) is-success
+                            @elseif($isRejected) is-error
+                            @else is-pending
+                            @endif"
+                    >{{ $payment->statusLabel() }}</strong>
                 </div>
-            @endif
 
-            <div class="order-crypto-payment__card">
-                <h3 class="order-payment__subtitle">Реквизиты для перевода</h3>
+                <div
+                    id="crypto-payment-status-box"
+                    class="order-payment__notice order-crypto-shell__notice
+                        @if($isPaid) order-payment__notice--success
+                        @elseif($isRejected) order-payment__notice--error
+                        @endif"
+                    @if($isPending) style="display:none" @endif
+                >
+                    <span id="crypto-payment-status-text">
+                        @if($isPaid)
+                            Оплата принята. Спасибо за заказ!
+                        @elseif($isRejected)
+                            Оплата отклонена@if(filled($payment->rejection_reason)): {{ $payment->rejection_reason }}@endif
+                        @endif
+                    </span>
+                </div>
 
-                @if($currency === 'USDT')
-                    <p class="checkout-note">
-                        Переводите USDT <strong>только в сети TRC-20 (TRON)</strong>. Перевод в другой сети может привести к потере средств.
-                    </p>
-                @else
-                    <p class="checkout-note">
-                        Переводите BTC в сети <strong>Bitcoin</strong>. Укажите точную сумму со страницы оплаты.
-                    </p>
-                @endif
-
-                @if($qrDataUri !== '')
-                    <div class="order-crypto-payment__qr">
-                        <img
-                            src="{{ $qrDataUri }}"
-                            alt="QR-код для оплаты {{ $currency }}"
-                            width="220"
-                            height="220"
-                        >
+                @if($isPending)
+                    <div class="order-payment__notice order-crypto-shell__notice order-crypto-shell__notice--pending" id="crypto-payment-pending-box">
+                        Ожидание оплаты. После перевода дождитесь подтверждения менеджером.
                     </div>
                 @endif
 
-                <p class="order-crypto-payment__address-label">Адрес кошелька</p>
-                <div class="order-crypto-payment__address-row">
-                    <code id="crypto-wallet-address" class="order-crypto-payment__address">{{ $walletAddress }}</code>
-                    <button
-                        type="button"
-                        class="checkout-button order-crypto-payment__copy"
-                        id="crypto-copy-address"
-                        data-address="{{ $walletAddress }}"
-                    >
-                        Скопировать адрес
-                    </button>
+                <div class="order-crypto-shell__asset">
+                    <div class="order-crypto-shell__asset-meta">
+                        <span class="order-crypto-shell__asset-label">Валюта и сеть</span>
+                        <p class="order-crypto-shell__asset-name">{{ $currencyTitle }}</p>
+                        <p class="order-crypto-shell__asset-network">Сеть: {{ $networkLabel }}</p>
+                    </div>
+                    <div class="order-crypto-shell__amount-block">
+                        <span class="order-crypto-shell__asset-label">Сумма к оплате</span>
+                        <p class="order-crypto-payment__amount order-crypto-shell__amount">
+                            {{ $amountLabel }} <span>{{ $currency }}</span>
+                        </p>
+                    </div>
                 </div>
-                <p class="order-crypto-payment__copy-feedback" id="crypto-copy-feedback" hidden>Адрес скопирован</p>
 
-                <ol class="order-crypto-payment__steps">
-                    <li>Откройте кошелёк, поддерживающий сеть {{ $networkLabel }}.</li>
-                    <li>Скопируйте адрес или отсканируйте QR-код.</li>
-                    <li>Отправьте точную сумму <strong>{{ $amountLabel }} {{ $currency }}</strong>.</li>
-                    <li>Дождитесь подтверждения оплаты менеджером — статус обновится на этой странице.</li>
-                </ol>
-            </div>
-        </section>
+                <p class="order-crypto-payment__note">
+                    Сумма в криптовалюте рассчитана по текущему курсу на момент создания счёта.
+                </p>
+
+                <div class="order-crypto-payment__card">
+                    <h2 class="order-payment__subtitle order-crypto-shell__block-title">Реквизиты для перевода</h2>
+
+                    @if($currency === 'USDT')
+                        <p class="checkout-note order-crypto-shell__warn">
+                            Переводите USDT <strong>только в сети TRC-20 (TRON)</strong>. Перевод в другой сети может привести к потере средств.
+                        </p>
+                    @else
+                        <p class="checkout-note order-crypto-shell__warn">
+                            Переводите BTC в сети <strong>Bitcoin</strong>. Укажите точную сумму со страницы оплаты.
+                        </p>
+                    @endif
+
+                    @if($qrDataUri !== '')
+                        <div class="order-crypto-payment__qr">
+                            <img
+                                src="{{ $qrDataUri }}"
+                                alt="QR-код для оплаты {{ $currency }}"
+                                width="220"
+                                height="220"
+                            >
+                        </div>
+                    @endif
+
+                    <p class="order-crypto-payment__address-label">Адрес кошелька</p>
+                    <div class="order-crypto-payment__address-row">
+                        <code id="crypto-wallet-address" class="order-crypto-payment__address">{{ $walletAddress }}</code>
+                        <button
+                            type="button"
+                            class="checkout-button order-crypto-payment__copy"
+                            id="crypto-copy-address"
+                            data-address="{{ $walletAddress }}"
+                        >
+                            Скопировать адрес
+                        </button>
+                    </div>
+                    <p class="order-crypto-payment__copy-feedback" id="crypto-copy-feedback" hidden>Адрес скопирован</p>
+
+                    <ol class="order-crypto-payment__steps">
+                        <li>Откройте кошелёк, поддерживающий сеть {{ $networkLabel }}.</li>
+                        <li>Скопируйте адрес или отсканируйте QR-код.</li>
+                        <li>Отправьте точную сумму <strong>{{ $amountLabel }} {{ $currency }}</strong>.</li>
+                        <li>Дождитесь подтверждения оплаты менеджером — статус обновится на этой странице.</li>
+                    </ol>
+                </div>
+            </section>
+        </div>
     </div>
 
     <script>
@@ -176,6 +186,14 @@
                     return;
                 }
                 statusLabel.textContent = data.status_label || '';
+                statusLabel.classList.remove('is-success', 'is-error', 'is-pending');
+                if (data.is_paid) {
+                    statusLabel.classList.add('is-success');
+                } else if (data.is_rejected) {
+                    statusLabel.classList.add('is-error');
+                } else {
+                    statusLabel.classList.add('is-pending');
+                }
                 if (data.is_paid || data.is_rejected) {
                     stopped = true;
                     if (pendingBox) {

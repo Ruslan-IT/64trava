@@ -14,6 +14,7 @@ class ManualCryptoInvoiceService
         private readonly CryptoWalletSettingsService $wallets,
         private readonly ExchangeRateService $exchangeRates,
         private readonly TelegramService $telegram,
+        private readonly ManualCryptoManagerNotifyService $managerNotify,
     ) {}
 
     /**
@@ -105,6 +106,8 @@ class ManualCryptoInvoiceService
                     'order_number' => $payment->order_number,
                     'message' => $body['description'] ?? 'unknown',
                 ]);
+            } else {
+                $this->managerNotify->rememberInvoiceMessage($payment, $result);
             }
         } catch (\Throwable $exception) {
             Log::channel('telegram')->error('Не удалось отправить уведомление о криптосчёте', [
