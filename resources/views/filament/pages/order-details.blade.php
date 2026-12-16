@@ -1402,7 +1402,9 @@
                                         </div>
                                         <div class="summary-row">
                                             <span class="summary-label">riskScore</span>
-                                            <span class="summary-value">{{ $cryptoIncoming->aml_risk_score ?? '—' }}</span>
+                                            <span class="summary-value">
+                                                {{ $amlCheck?->rawRiskScore() ?? $cryptoIncoming->aml_risk_score ?? '—' }}
+                                            </span>
                                         </div>
                                         <div class="summary-row">
                                             <span class="summary-label">Provider category</span>
@@ -1472,7 +1474,7 @@
                                         class="filament-button filament-button-secondary"
                                         style="width:100%;"
                                     >
-                                        Обновить остаток AML (бесплатно)
+                                        Проверить GetBlock.net (ping)
                                     </button>
                                 </div>
 

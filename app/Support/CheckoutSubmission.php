@@ -5,7 +5,10 @@ namespace App\Support;
 use App\Models\CheckoutDeliveryField;
 use App\Models\CheckoutDeliveryMethod;
 use App\Models\CheckoutPaymentMethod;
+use App\Models\City;
+use App\Models\Country;
 use App\Models\OrderPayment;
+use App\Models\Region;
 use App\Services\CryptoWalletSettingsService;
 use App\Services\FlowPaySettingsService;
 use App\Services\ManualCryptoInvoiceService;
@@ -17,9 +20,155 @@ use Illuminate\Validation\ValidationException;
 class CheckoutSubmission
 {
     /**
-     * @return array{delivery: CheckoutDeliveryMethod, payment: CheckoutPaymentMethod, fields: array<string, string>, city: string}
+     * @return array{
+     *     delivery: CheckoutDeliveryMethod,
+     *     payment: CheckoutPaymentMethod,
+     *     fields: array<string, string>,
+     *     city: string,
+     *     country: ?Country,
+     *     region: ?Region,
+     *     city_model: ?City,
+     *     country_name: string,
+     *     region_name: string,
+     *     city_name: string,
+     *     validated: array<string, mixed>
+     * }
      */
     public static function validate(array $input): array
+    {
+        $hasGeo = array_key_exists('country_id', $input) && filled($input['country_id'] ?? null);
+
+        if ($hasGeo) {
+            return self::validateWithGeo($input);
+        }
+
+        return self::validateLegacyCityScope($input);
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private static function validateWithGeo(array $input): array
+    {
+        $baseValidator = Validator::make($input, [
+            'name' => ['required', 'string', 'max:255'],
+            'country_id' => ['required', 'integer', 'exists:countries,id'],
+            'region_id' => ['nullable', 'integer', 'exists:regions,id'],
+            'city_id' => ['nullable', 'integer', 'exists:cities,id'],
+            'custom_city' => ['nullable', 'string', 'max:255'],
+            'city_scope' => ['nullable', 'string', Rule::in(array_keys(CheckoutCityScope::options()))],
+            'delivery' => ['required', 'string', 'max:100'],
+            'payment_method' => ['required', 'string', 'max:100'],
+            'promo_code' => ['nullable', 'string', 'max:100'],
+            'fields' => ['nullable', 'array'],
+        ], [
+            'country_id.required' => 'Выберите страну.',
+            'custom_city.required' => 'Укажите ваш город.',
+            'region_id.required' => 'Выберите регион.',
+        ]);
+
+        if ($baseValidator->fails()) {
+            throw new ValidationException($baseValidator);
+        }
+
+        $validated = $baseValidator->validated();
+
+        /** @var Country|null $country */
+        $country = Country::query()
+            ->where('id', $validated['country_id'])
+            ->where('is_active', true)
+            ->first();
+
+        if (! $country) {
+            throw ValidationException::withMessages([
+                'country_id' => 'Выбранная страна недоступна.',
+            ]);
+        }
+
+        $region = null;
+        $city = null;
+        $customCity = trim((string) ($validated['custom_city'] ?? ''));
+
+        if ($country->has_region_directory) {
+            if (empty($validated['region_id'])) {
+                throw ValidationException::withMessages([
+                    'region_id' => 'Выберите регион.',
+                ]);
+            }
+
+            $region = Region::query()
+                ->where('id', $validated['region_id'])
+                ->where('country_id', $country->id)
+                ->where('is_active', true)
+                ->first();
+
+            if (! $region) {
+                throw ValidationException::withMessages([
+                    'region_id' => 'Выбранный регион недоступен для этой страны.',
+                ]);
+            }
+
+            if (! empty($validated['city_id'])) {
+                $city = City::query()
+                    ->where('id', $validated['city_id'])
+                    ->where('region_id', $region->id)
+                    ->where('is_active', true)
+                    ->first();
+
+                if (! $city) {
+                    throw ValidationException::withMessages([
+                        'city_id' => 'Выбранный город не принадлежит выбранному региону.',
+                    ]);
+                }
+
+                // Text edited after picking a directory city — keep free text, drop id binding.
+                if ($customCity !== '' && ! self::cityTextMatches($city, $customCity)) {
+                    $city = null;
+                } elseif ($customCity === '') {
+                    $customCity = $city->displayName();
+                    $validated['custom_city'] = $customCity;
+                }
+            }
+
+            if ($customCity === '') {
+                throw ValidationException::withMessages([
+                    'custom_city' => 'Укажите ваш город.',
+                ]);
+            }
+        } else {
+            if ($customCity === '') {
+                throw ValidationException::withMessages([
+                    'custom_city' => 'Укажите ваш город.',
+                ]);
+            }
+        }
+
+        $cityScope = CheckoutGeo::resolveCityScope($country, $region, $city, $customCity);
+        $validated['city_scope'] = $cityScope;
+
+        $cityName = CheckoutGeo::displayCity($country, $region, $city, $customCity, $cityScope);
+        $displayCity = implode(', ', array_filter([
+            $country->name,
+            $region?->name,
+            $cityName !== $country->name ? $cityName : null,
+        ]));
+
+        return self::finishValidation($input, $validated, $cityScope, $displayCity, [
+            'country' => $country,
+            'region' => $region,
+            'city_model' => $city,
+            'country_name' => $country->name,
+            'region_name' => $region?->name ?? '',
+            'city_name' => $cityName,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private static function validateLegacyCityScope(array $input): array
     {
         $baseValidator = Validator::make($input, [
             'name' => ['required', 'string', 'max:255'],
@@ -44,6 +193,43 @@ class CheckoutSubmission
 
         $validated = $baseValidator->validated();
         $cityScope = $validated['city_scope'];
+        $cityLabel = self::resolveCity(
+            $cityScope,
+            (string) ($validated['custom_city'] ?? ''),
+            self::normalizeFieldValues($input['fields'] ?? [])
+        );
+
+        return self::finishValidation($input, $validated, $cityScope, $cityLabel, [
+            'country' => null,
+            'region' => null,
+            'city_model' => null,
+            'country_name' => '',
+            'region_name' => '',
+            'city_name' => $cityLabel,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @param  array<string, mixed>  $validated
+     * @param  array{
+     *     country: ?Country,
+     *     region: ?Region,
+     *     city_model: ?City,
+     *     country_name: string,
+     *     region_name: string,
+     *     city_name: string
+     * }  $geo
+     * @return array<string, mixed>
+     */
+    private static function finishValidation(
+        array $input,
+        array $validated,
+        string $cityScope,
+        string $cityLabel,
+        array $geo,
+    ): array
+    {
 
         $delivery = CheckoutDeliveryMethod::query()
             ->with([
@@ -101,6 +287,15 @@ class CheckoutSubmission
         }
 
         $fieldValues = self::normalizeFieldValues($input['fields'] ?? []);
+
+        // Geo directory already collected the city — reuse it for legacy delivery "city" fields.
+        if (
+            ($fieldValues[CheckoutFieldKey::CITY] ?? '') === ''
+            && ($geo['city_name'] ?? '') !== ''
+        ) {
+            $fieldValues[CheckoutFieldKey::CITY] = $geo['city_name'];
+        }
+
         $checkoutFields = self::checkoutFields($delivery->fields);
         $fieldRules = self::fieldRules($checkoutFields);
 
@@ -125,11 +320,13 @@ class CheckoutSubmission
             'delivery' => $delivery,
             'payment' => $payment,
             'fields' => $fieldValues,
-            'city' => self::resolveCity(
-                $cityScope,
-                (string) ($validated['custom_city'] ?? ''),
-                $fieldValues
-            ),
+            'city' => $cityLabel,
+            'country' => $geo['country'],
+            'region' => $geo['region'],
+            'city_model' => $geo['city_model'],
+            'country_name' => $geo['country_name'],
+            'region_name' => $geo['region_name'],
+            'city_name' => $geo['city_name'],
             'validated' => $validated,
         ];
     }
@@ -306,6 +503,16 @@ class CheckoutSubmission
                 $validator->errors()->add('fields.'.$field->field_key, $message);
             }
         }
+    }
+
+    private static function cityTextMatches(City $city, string $typed): bool
+    {
+        $typed = mb_strtolower(trim($typed));
+
+        return in_array($typed, [
+            mb_strtolower($city->name),
+            mb_strtolower($city->displayName()),
+        ], true);
     }
 
     /**

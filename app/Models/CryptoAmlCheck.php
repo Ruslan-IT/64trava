@@ -43,4 +43,37 @@ class CryptoAmlCheck extends Model
     {
         return $this->belongsTo(OrderPayment::class);
     }
+
+    public function rawRiskScore(): int|float|string|null
+    {
+        $payload = $this->response_payload;
+        if (! is_array($payload)) {
+            return $this->risk_score;
+        }
+
+        $raw = $payload['riskscore_raw']
+            ?? data_get($payload, 'report.riskscore')
+            ?? $payload['riskscore']
+            ?? null;
+
+        if ($raw === null || $raw === '') {
+            return $this->risk_score;
+        }
+
+        return is_numeric($raw) ? $raw + 0 : (is_string($raw) ? $raw : $this->risk_score);
+    }
+
+    public function pdfLink(): ?string
+    {
+        $link = data_get($this->response_payload, 'pdfLink');
+
+        return is_string($link) && $link !== '' ? $link : null;
+    }
+
+    public function shareLink(): ?string
+    {
+        $link = data_get($this->response_payload, 'shareLink');
+
+        return is_string($link) && $link !== '' ? $link : null;
+    }
 }

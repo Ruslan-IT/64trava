@@ -8136,6 +8136,7 @@ nav.products-pagination .pagination-button:focus-visible {
     background-color: #FAFAFA;
     padding: 15px 20px;
     border-radius: 5px;
+    overflow: visible;
 }
 
 .section-title {
@@ -8155,6 +8156,83 @@ nav.products-pagination .pagination-button:focus-visible {
     display: grid;
     grid-template-columns: 1fr 2fr;
     gap: 20px;
+}
+
+.region-fields--geo {
+    grid-template-columns: 1fr 1fr;
+}
+
+.region-fields--geo .form-field--span {
+    grid-column: 1 / -1;
+}
+
+.form-field--city-combobox {
+    overflow: visible;
+    position: relative;
+    z-index: 5;
+}
+
+.city-combobox {
+    position: relative;
+    width: 100%;
+}
+
+.city-combobox__input {
+    width: 100%;
+}
+
+.city-suggestions {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 0;
+    right: 0;
+    z-index: 20;
+    margin: 0;
+    padding: 0;
+    max-height: 240px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+.city-suggestions__item {
+    display: block;
+    width: 100%;
+    min-height: 40px;
+    margin: 0;
+    padding: 8px 2px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: #333;
+    font: inherit;
+    font-size: 15px;
+    line-height: 1.4;
+    text-align: left;
+    text-decoration: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    appearance: none;
+    -webkit-appearance: none;
+}
+
+.city-suggestions__item:hover,
+.city-suggestions__item:focus,
+.city-suggestions__item.is-active {
+    background: transparent;
+    color: #111;
+    text-decoration: underline;
+    outline: none;
+    cursor: pointer;
 }
 
 .form-field {

@@ -3,76 +3,94 @@
 namespace App\Support;
 
 /**
- * GetBlock Crypto AML REST error codes and manager-facing messages.
+ * GetBlock.net AML JSON-RPC errors and manager-facing messages.
  *
- * @see https://docs.getblock.dev/crypto-aml/run-check-via-api/
+ * @see https://getblock.net/api/documentation
  */
 class GetBlockAmlError
 {
-    public const INSUFFICIENT_BALANCE = 'insufficient_balance';
+    public const INSUFFICIENT_BALANCE = 'insufficient_checks';
 
     public const INVALID_API_KEY = 'invalid_api_key';
 
-    public const REVOKED_API_KEY = 'revoked_api_key';
+    public const IP_NOT_ALLOWED = 'ip_not_allowed';
 
-    public const RATE_LIMITED = 'rate_limited';
+    public const NOT_FOUND = 'checking_not_found';
+
+    public const AMBIGUOUS_FIND = 'ambiguous_findreport';
 
     public const UNAVAILABLE = 'unavailable';
-
-    public const BAD_REQUEST = 'bad_request';
 
     public const CONNECTION = 'connection_error';
 
     public const MISSING_TOKEN = 'missing_token';
 
-    public const INVALID_JSON = 'invalid_json_body';
+    public const INVALID_JSON = 'invalid_json';
 
-    public const MISSING_DATA = 'missing_data_envelope';
+    public const RPC_ERROR = 'jsonrpc_error';
 
-    public const MISSING_SCORE = 'missing_or_invalid_riskScore';
+    public const MISSING_HASH = 'missing_check_hash';
+
+    public const MISSING_SCORE = 'missing_riskscore';
+
+    public const UNKNOWN_STATUS = 'unknown_provider_status';
+
+    public const LOST_AFTER_PAID = 'lost_response_after_paid';
+
+    public const BAD_REQUEST = 'bad_request';
 
     public const UNKNOWN = 'request_failed';
 
-    public const INSUFFICIENT_BALANCE_MESSAGE = 'AML-проверка не выполнена: недостаточно средств на балансе GetBlock. Пополните баланс и повторите проверку';
+    public const INSUFFICIENT_BALANCE_MESSAGE = 'AML-проверка не выполнена: недостаточно проверок на балансе GetBlock.net. Пополните пакет и повторите проверку.';
 
-    public static function classify(?int $httpStatus, ?string $providerError): string
+    public static function classify(?int $httpStatus, ?int $rpcCode, ?string $message): string
     {
-        $normalized = mb_strtolower(trim((string) $providerError));
+        $normalized = mb_strtolower(trim((string) $message));
+
+        if ($rpcCode === -40006 || str_contains($normalized, 'user checking not found')) {
+            return self::NOT_FOUND;
+        }
 
         if (
-            $httpStatus === 402
-            || str_contains($normalized, 'insufficient_balance')
-            || str_contains($normalized, 'insufficient balance')
-            || str_contains($normalized, 'insufficient funds')
-            || str_contains($normalized, 'not enough credit')
-            || str_contains($normalized, 'no credits')
-            || str_contains($normalized, 'no remaining')
+            str_contains($normalized, 'insufficient')
+            || str_contains($normalized, 'no checks')
+            || str_contains($normalized, 'checks left')
+            || str_contains($normalized, 'package')
+            || str_contains($normalized, 'недостаточно')
         ) {
             return self::INSUFFICIENT_BALANCE;
         }
 
-        if ($httpStatus === 401 || str_contains($normalized, 'invalid api key') || str_contains($normalized, 'authorization')) {
+        if (
+            $httpStatus === 401
+            || str_contains($normalized, 'invalid credentials')
+            || str_contains($normalized, 'invalid token')
+            || str_contains($normalized, 'unauthorized')
+        ) {
             return self::INVALID_API_KEY;
         }
 
-        if ($httpStatus === 403 || str_contains($normalized, 'revoked')) {
-            return self::REVOKED_API_KEY;
+        if (
+            str_contains($normalized, 'ip')
+            && (str_contains($normalized, 'white') || str_contains($normalized, 'allow') || str_contains($normalized, 'denied') || str_contains($normalized, 'forbidden'))
+        ) {
+            return self::IP_NOT_ALLOWED;
         }
 
-        if ($httpStatus === 429 || str_contains($normalized, 'rate limit')) {
-            return self::RATE_LIMITED;
+        if ($httpStatus === 403) {
+            return self::IP_NOT_ALLOWED;
         }
 
-        if ($httpStatus === 503 || str_contains($normalized, 'temporarily unavailable')) {
+        if ($httpStatus === 503 || str_contains($normalized, 'unavailable')) {
             return self::UNAVAILABLE;
         }
 
-        if ($httpStatus === 400) {
-            return self::BAD_REQUEST;
+        if ($httpStatus === null && ($normalized === '' || str_contains($normalized, 'timeout') || str_contains($normalized, 'connection'))) {
+            return self::CONNECTION;
         }
 
-        if ($httpStatus === null && ($normalized === '' || str_contains($normalized, 'connection') || str_contains($normalized, 'timeout'))) {
-            return self::CONNECTION;
+        if ($rpcCode !== null) {
+            return self::RPC_ERROR;
         }
 
         return self::UNKNOWN;
@@ -82,20 +100,25 @@ class GetBlockAmlError
     {
         return match ($code) {
             self::INSUFFICIENT_BALANCE => self::INSUFFICIENT_BALANCE_MESSAGE,
-            self::INVALID_API_KEY => 'AML-проверка не выполнена: отсутствует или неверный API-ключ GetBlock.',
-            self::REVOKED_API_KEY => 'AML-проверка не выполнена: API-ключ GetBlock отозван.',
-            self::RATE_LIMITED => 'AML-проверка не выполнена: превышен лимит запросов GetBlock (HTTP 429). Повторите позже.',
-            self::UNAVAILABLE => 'AML-проверка не выполнена: сервис GetBlock временно недоступен (HTTP 503).',
-            self::BAD_REQUEST => 'AML-проверка не выполнена: некорректный запрос к GetBlock (HTTP 400)'
+            self::INVALID_API_KEY => 'AML-проверка не выполнена: неверный или отсутствующий API-токен GetBlock.net.',
+            self::IP_NOT_ALLOWED => 'AML-проверка не выполнена: IP сервера не добавлен в whitelist GetBlock.net (профиль → API).',
+            self::NOT_FOUND => 'Отчёт AML по этой транзакции на GetBlock.net не найден.',
+            self::AMBIGUOUS_FIND => 'Поиск отчёта GetBlock.net вернул неоднозначный ответ. Платный запрос не отправлен.',
+            self::UNAVAILABLE => 'AML-проверка не выполнена: сервис GetBlock.net временно недоступен.',
+            self::CONNECTION => 'AML-проверка не выполнена: сеть или таймаут при обращении к GetBlock.net.',
+            self::MISSING_TOKEN => 'AML-проверка не выполнена: GETBLOCK_NET_AML_API_TOKEN не задан.',
+            self::MISSING_HASH => 'AML-проверка не выполнена: провайдер не вернул идентификатор отчёта.',
+            self::MISSING_SCORE => 'Отчёт GetBlock.net получен без riskscore. Результат не считается безопасным.',
+            self::UNKNOWN_STATUS => 'Отчёт GetBlock.net в неизвестном статусе. Результат не считается безопасным.',
+            self::LOST_AFTER_PAID => 'Связь оборвалась после платного checkup.checktx. Повторный платный запрос не выполнялся — восстановите через поиск отчёта.',
+            self::INVALID_JSON => 'AML-проверка вернула некорректный JSON от GetBlock.net.',
+            self::RPC_ERROR => 'AML-проверка не выполнена (ошибка JSON-RPC GetBlock.net)'
                 .($providerError ? ': '.$providerError : '.'),
-            self::CONNECTION => 'AML-проверка не выполнена: сеть или таймаут при обращении к GetBlock.',
-            self::MISSING_TOKEN => 'AML-проверка не выполнена: GETBLOCK_AML_API_TOKEN не задан.',
-            self::MISSING_SCORE => 'AML-проверка вернула ответ без usable riskScore. Результат не считается безопасным.',
-            self::INVALID_JSON, self::MISSING_DATA => 'AML-проверка вернула некорректный ответ GetBlock. Результат не считается безопасным.',
+            self::BAD_REQUEST => 'AML-проверка не выполнена: некорректные параметры запроса'
+                .($providerError ? ': '.$providerError : '.'),
             default => $providerError
                 ? 'AML-проверка не выполнена: '.$providerError
-                : 'AML-проверка не выполнена из-за ошибки GetBlock.',
+                : 'AML-проверка не выполнена из-за ошибки GetBlock.net.',
         };
     }
-
 }

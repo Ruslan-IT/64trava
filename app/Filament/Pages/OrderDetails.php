@@ -147,13 +147,14 @@ class OrderDetails extends Page
 
     public function refreshGetBlockAmlUsage(CryptoAmlCheckService $aml): void
     {
-        $snapshot = $aml->usageSnapshot(forceRefresh: true);
+        $ping = $aml->pingConnection();
+        $meta = $aml->usageSnapshot(forceRefresh: false);
 
         $notification = Notification::make()
-            ->title('Остаток AML GetBlock')
-            ->body($snapshot['label']);
+            ->title($ping['ok'] ? 'GetBlock.net AML: OK' : 'GetBlock.net AML: ошибка')
+            ->body($ping['label']."\n".$meta['label']);
 
-        if ($snapshot['ok']) {
+        if ($ping['ok']) {
             $notification->success();
         } else {
             $notification->warning();

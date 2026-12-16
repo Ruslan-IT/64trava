@@ -5,21 +5,35 @@ namespace App\Livewire;
 use App\Models\CheckoutDeliveryField;
 use App\Models\CheckoutDeliveryMethod;
 use App\Models\CheckoutPaymentMethod;
+use App\Models\City;
+use App\Models\Country;
 use App\Models\OrderPayment;
+use App\Models\Region;
 use App\Services\CryptoWalletSettingsService;
 use App\Services\FlowPaySettingsService;
 use App\Services\ManualCryptoInvoiceService;
 use App\Support\CheckoutCityScope;
 use App\Support\CheckoutFieldKey;
+use App\Support\CheckoutGeo;
 use App\Support\CheckoutSubmission;
 use Illuminate\Support\Collection;
 use Livewire\Component;
 
 class CheckoutOptions extends Component
 {
-    public string $selectedCityScope = CheckoutCityScope::MOSCOW;
+    public ?int $selectedCountryId = null;
+
+    public ?int $selectedRegionId = null;
+
+    public ?int $selectedCityId = null;
 
     public string $customCity = '';
+
+    public bool $citySuggestionsOpen = false;
+
+    public int $citySuggestionIndex = -1;
+
+    public string $selectedCityScope = CheckoutCityScope::MOSCOW;
 
     public ?string $selectedDeliverySlug = null;
 
@@ -30,40 +44,270 @@ class CheckoutOptions extends Component
 
     public function mount(): void
     {
-        $this->selectedCityScope = (string) old('city_scope', CheckoutCityScope::MOSCOW);
+        $russiaId = Country::query()
+            ->where('slug', Country::SLUG_RUSSIA)
+            ->where('is_active', true)
+            ->value('id');
+
+        $this->selectedCountryId = old('country_id') !== null
+            ? (int) old('country_id')
+            : ($russiaId ? (int) $russiaId : null);
+
+        $this->selectedRegionId = old('region_id') !== null && old('region_id') !== ''
+            ? (int) old('region_id')
+            : null;
+
+        $this->selectedCityId = old('city_id') !== null && old('city_id') !== ''
+            ? (int) old('city_id')
+            : null;
+
         $this->customCity = (string) old('custom_city', '');
+
+        $legacyScope = (string) old('city_scope', '');
+        if ($legacyScope !== '' && in_array($legacyScope, array_keys(CheckoutCityScope::options()), true)
+            && old('country_id') === null
+        ) {
+            $this->selectedCityScope = $legacyScope;
+            $this->applyLegacyCityScopeDefaults($legacyScope);
+        }
+
+        // Default country is Russia; region stays empty until the buyer picks a territorial subject.
+
+        if ($this->selectedCityId && $this->customCity === '') {
+            $selected = City::query()->find($this->selectedCityId);
+            if ($selected) {
+                $this->customCity = $selected->name;
+            }
+        }
+
+        // Federal cities are not offered as regions in checkout.
+        if ($this->selectedRegionId) {
+            $selectedRegion = Region::query()->find($this->selectedRegionId);
+            if ($selectedRegion && $selectedRegion->isFederalCity()) {
+                if ($this->customCity === '') {
+                    $this->customCity = $selectedRegion->name;
+                }
+                $this->selectedRegionId = null;
+                $this->selectedCityId = null;
+            }
+        }
+
         $this->selectedDeliverySlug = old('delivery');
         $this->selectedPaymentSlug = old('payment_method');
         $this->fieldValues = CheckoutSubmission::normalizeFieldValues(
             is_array(old('fields')) ? old('fields') : []
         );
 
-        if (! in_array($this->selectedCityScope, array_keys(CheckoutCityScope::options()), true)) {
-            $this->selectedCityScope = CheckoutCityScope::MOSCOW;
-        }
-
+        $this->refreshCityScope();
         $this->syncDeliverySelection();
         $this->syncPaymentSelection();
         $this->pruneFieldValues();
     }
 
-    public function updatedSelectedCityScope(): void
+    public function updatedSelectedCountryId(): void
     {
-        if ($this->selectedCityScope !== CheckoutCityScope::OTHER) {
-            $this->customCity = '';
+        $this->selectedRegionId = null;
+        $this->clearCitySelection();
+
+        $this->afterGeoChange();
+    }
+
+    public function updatedSelectedRegionId(): void
+    {
+        if ($this->selectedRegionId) {
+            $region = Region::query()->find($this->selectedRegionId);
+            if ($region && $region->isFederalCity()) {
+                $this->selectedRegionId = null;
+            }
         }
 
-        $this->syncDeliverySelection();
-        $this->syncPaymentSelection();
-        $this->pruneFieldValues();
+        $this->clearCitySelection();
 
-        $this->dispatch('checkout-city-changed', city: $this->selectedCityScope);
+        $this->afterGeoChange();
+    }
+
+    public function updatedCustomCity(): void
+    {
+        $this->syncSelectedCityWithTypedText();
+        $this->citySuggestionsOpen = mb_strlen(trim($this->customCity)) >= 2;
+        $this->citySuggestionIndex = $this->citySuggestionsOpen ? 0 : -1;
+        $this->afterGeoChange();
+    }
+
+    public function selectCity(int $cityId): void
+    {
+        if (! $this->selectedRegionId) {
+            return;
+        }
+
+        $city = City::query()
+            ->where('id', $cityId)
+            ->where('region_id', $this->selectedRegionId)
+            ->active()
+            ->first();
+
+        if (! $city) {
+            return;
+        }
+
+        $this->selectedCityId = $city->id;
+        $this->customCity = $city->name;
+        $this->citySuggestionsOpen = false;
+        $this->citySuggestionIndex = -1;
+        $this->afterGeoChange();
+    }
+
+    public function openCitySuggestions(): void
+    {
+        $this->citySuggestionsOpen = mb_strlen(trim($this->customCity)) >= 2;
+        if ($this->citySuggestionsOpen && $this->citySuggestionIndex < 0) {
+            $this->citySuggestionIndex = 0;
+        }
+    }
+
+    public function closeCitySuggestions(): void
+    {
+        $this->citySuggestionsOpen = false;
+        $this->citySuggestionIndex = -1;
+    }
+
+    public function highlightNextCitySuggestion(): void
+    {
+        if (! $this->showCitySuggestions()) {
+            $this->openCitySuggestions();
+
+            return;
+        }
+
+        $count = $this->cityOptions()->count();
+        if ($count === 0) {
+            return;
+        }
+
+        $this->citySuggestionIndex = ($this->citySuggestionIndex + 1) % $count;
+    }
+
+    public function highlightPreviousCitySuggestion(): void
+    {
+        if (! $this->showCitySuggestions()) {
+            return;
+        }
+
+        $count = $this->cityOptions()->count();
+        if ($count === 0) {
+            return;
+        }
+
+        $this->citySuggestionIndex = $this->citySuggestionIndex <= 0
+            ? $count - 1
+            : $this->citySuggestionIndex - 1;
+    }
+
+    public function confirmHighlightedCitySuggestion(): void
+    {
+        if (! $this->showCitySuggestions()) {
+            return;
+        }
+
+        $city = $this->cityOptions()->values()->get($this->citySuggestionIndex);
+        if ($city) {
+            $this->selectCity((int) $city->id);
+        }
     }
 
     public function updatedSelectedDeliverySlug(): void
     {
         $this->syncPaymentSelection();
         $this->pruneFieldValues();
+    }
+
+    public function usesRegionDirectory(): bool
+    {
+        $country = $this->selectedCountry();
+
+        return $country !== null && $country->has_region_directory;
+    }
+
+    public function selectedCountry(): ?Country
+    {
+        if (! $this->selectedCountryId) {
+            return null;
+        }
+
+        return Country::query()->find($this->selectedCountryId);
+    }
+
+    public function selectedRegion(): ?Region
+    {
+        if (! $this->selectedRegionId) {
+            return null;
+        }
+
+        return Region::query()->find($this->selectedRegionId);
+    }
+
+    public function selectedCity(): ?City
+    {
+        if (! $this->selectedCityId) {
+            return null;
+        }
+
+        return City::query()->find($this->selectedCityId);
+    }
+
+    /**
+     * @return Collection<int, Country>
+     */
+    public function countries(): Collection
+    {
+        return Country::query()->active()->get();
+    }
+
+    /**
+     * @return Collection<int, Region>
+     */
+    public function regions(): Collection
+    {
+        if (! $this->usesRegionDirectory() || ! $this->selectedCountryId) {
+            return collect();
+        }
+
+        return Region::query()
+            ->where('country_id', $this->selectedCountryId)
+            ->active()
+            ->forCheckoutSelect()
+            ->get();
+    }
+
+    /**
+     * @return Collection<int, City>
+     */
+    public function cityOptions(): Collection
+    {
+        if (! $this->usesRegionDirectory() || ! $this->selectedRegionId) {
+            return collect();
+        }
+
+        $search = trim($this->customCity);
+        if (mb_strlen($search) < 2) {
+            return collect();
+        }
+
+        return City::query()
+            ->where('region_id', $this->selectedRegionId)
+            ->active()
+            ->where('name', 'like', '%'.$search.'%')
+            ->orderBy('name')
+            ->limit(12)
+            ->get();
+    }
+
+    public function showCitySuggestions(): bool
+    {
+        return $this->citySuggestionsOpen
+            && $this->usesRegionDirectory()
+            && filled($this->selectedRegionId)
+            && $this->cityOptions()->isNotEmpty();
     }
 
     /**
@@ -136,8 +380,6 @@ class CheckoutOptions extends Component
     }
 
     /**
-     * Active delivery fields for the selected method.
-     *
      * @return Collection<int, CheckoutDeliveryField>
      */
     public function activeFields(): Collection
@@ -152,8 +394,6 @@ class CheckoutOptions extends Component
     }
 
     /**
-     * Fields rendered in the general form block (metro has its own section).
-     *
      * @return Collection<int, CheckoutDeliveryField>
      */
     public function formFields(): Collection
@@ -166,8 +406,11 @@ class CheckoutOptions extends Component
             ->values();
 
         return CheckoutSubmission::checkoutFields($fields)
+            ->reject(function (CheckoutDeliveryField $field) {
+                // City is collected in the geo block above — hide duplicate delivery field.
+                return $field->field_key === CheckoutFieldKey::CITY;
+            })
             ->map(function (CheckoutDeliveryField $field) {
-                // Phone / Telegram are independent optional fields in UI.
                 if (in_array($field->field_key, [
                     CheckoutFieldKey::PHONE,
                     CheckoutFieldKey::TELEGRAM,
@@ -214,7 +457,11 @@ class CheckoutOptions extends Component
     public function render()
     {
         return view('livewire.checkout-options', [
-            'cityScopeOptions' => CheckoutCityScope::options(),
+            'countries' => $this->countries(),
+            'regions' => $this->regions(),
+            'cityOptions' => $this->cityOptions(),
+            'showCitySuggestions' => $this->showCitySuggestions(),
+            'usesRegionDirectory' => $this->usesRegionDirectory(),
             'availableDeliveries' => $this->availableDeliveries(),
             'selectedDelivery' => $this->selectedDelivery(),
             'availablePayments' => $this->availablePayments(),
@@ -222,6 +469,92 @@ class CheckoutOptions extends Component
             'metroField' => $this->metroField(),
             'formFields' => $this->formFields(),
         ]);
+    }
+
+    private function clearCitySelection(): void
+    {
+        $this->selectedCityId = null;
+        $this->customCity = '';
+        $this->citySuggestionsOpen = false;
+        $this->citySuggestionIndex = -1;
+    }
+
+    private function syncSelectedCityWithTypedText(): void
+    {
+        if (! $this->selectedCityId) {
+            return;
+        }
+
+        $city = City::query()->find($this->selectedCityId);
+        if (! $city) {
+            $this->selectedCityId = null;
+
+            return;
+        }
+
+        $typed = trim($this->customCity);
+        $labels = [
+            mb_strtolower($city->name),
+            mb_strtolower($city->displayName()),
+        ];
+
+        if (! in_array(mb_strtolower($typed), $labels, true)) {
+            $this->selectedCityId = null;
+        }
+    }
+
+    private function afterGeoChange(): void
+    {
+        $this->refreshCityScope();
+        $this->syncDeliverySelection();
+        $this->syncPaymentSelection();
+        $this->pruneFieldValues();
+        $this->dispatch('checkout-city-changed', city: $this->selectedCityScope);
+    }
+
+    private function refreshCityScope(): void
+    {
+        $country = $this->selectedCountry();
+        $region = $this->selectedRegion();
+        $city = $this->selectedCity();
+
+        if ($region && $country && (int) $region->country_id !== (int) $country->id) {
+            $this->selectedRegionId = null;
+            $region = null;
+        }
+
+        if ($city && $region && (int) $city->region_id !== (int) $region->id) {
+            $this->selectedCityId = null;
+            $city = null;
+        }
+
+        $this->selectedCityScope = CheckoutGeo::resolveCityScope(
+            $country,
+            $region,
+            $city,
+            $this->customCity
+        );
+    }
+
+    private function applyLegacyCityScopeDefaults(string $scope): void
+    {
+        $russia = Country::query()->where('slug', Country::SLUG_RUSSIA)->first();
+        if (! $russia) {
+            return;
+        }
+
+        $this->selectedCountryId = $russia->id;
+
+        // Federal-city subjects are hidden from the region select; keep city text only.
+        if ($scope === CheckoutCityScope::MOSCOW) {
+            $this->selectedRegionId = null;
+            $this->selectedCityId = null;
+            $this->customCity = 'Москва';
+        } elseif ($scope === CheckoutCityScope::SAINT_PETERSBURG) {
+            $this->selectedRegionId = null;
+            $this->selectedCityId = null;
+            $this->customCity = 'Санкт-Петербург';
+        }
     }
 
     private function syncDeliverySelection(): void

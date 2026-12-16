@@ -35,15 +35,16 @@ class ViewOrderPayment extends ViewRecord
                 }),
 
             Action::make('refreshAmlUsage')
-                ->label('Остаток AML (бесплатно)')
+                ->label('Проверить GetBlock.net (ping)')
                 ->color('gray')
                 ->visible(fn (OrderPayment $record): bool => $record->isManualCrypto())
                 ->action(function (CryptoAmlCheckService $aml): void {
-                    $snapshot = $aml->usageSnapshot(forceRefresh: true);
+                    $ping = $aml->pingConnection();
+                    $meta = $aml->usageSnapshot(forceRefresh: false);
                     $notification = Notification::make()
-                        ->title('Остаток AML GetBlock')
-                        ->body($snapshot['label']);
-                    if ($snapshot['ok']) {
+                        ->title($ping['ok'] ? 'GetBlock.net AML: OK' : 'GetBlock.net AML: ошибка')
+                        ->body($ping['label']."\n".$meta['label']);
+                    if ($ping['ok']) {
                         $notification->success();
                     } else {
                         $notification->warning();

@@ -52,10 +52,11 @@ class CryptoManagerAmlUiTest extends TestCase
         parent::setUp();
 
         config([
-            'services.getblock_aml.api_token' => 'test-aml-token',
-            'services.getblock_aml.clean_max_score' => 24,
-            'services.getblock_aml.suspicious_min_score' => 50,
-            'services.getblock_aml.base_url' => 'https://services.getblock.io/v1/aml',
+            'services.getblock_net_aml.api_token' => 'test-net-token',
+            'services.getblock_net_aml.url' => 'https://api.getblock.net/rpc/v1/request',
+            'services.getblock_net_aml.poll_interval_ms' => 1,
+            'services.getblock_net_aml.poll_max_attempts' => 5,
+            'services.getblock_net_aml.score_scale_confirmed' => false,
             'services.telegram.manager_chat_id' => '955149250',
         ]);
 
@@ -134,11 +135,41 @@ class CryptoManagerAmlUiTest extends TestCase
 
     public function test_aml_result_updates_telegram_and_does_not_auto_pay(): void
     {
-        Http::fake([
-            'services.getblock.io/v1/aml/tx-check' => Http::response([
-                'data' => ['riskScore' => 40, 'reportId' => 'mgr-rev'],
-            ], 200),
-        ]);
+        Http::fake(function (\Illuminate\Http\Client\Request $request) {
+            $method = (string) ($request['method'] ?? '');
+            if ($method === 'checkup.findreport') {
+                return Http::response([
+                    'jsonrpc' => '2.0',
+                    'id' => $request['id'],
+                    'error' => ['code' => -40006, 'message' => 'User checking not found'],
+                ], 200);
+            }
+            if ($method === 'checkup.checktx') {
+                return Http::response([
+                    'jsonrpc' => '2.0',
+                    'id' => $request['id'],
+                    'result' => [
+                        'check' => ['hash' => 'mgr-rev'],
+                        'meta' => ['cheks_left' => '5', 'cheks_used' => '1'],
+                    ],
+                ], 200);
+            }
+            if ($method === 'checkup.getresult') {
+                return Http::response([
+                    'jsonrpc' => '2.0',
+                    'id' => $request['id'],
+                    'result' => [
+                        'check' => [
+                            'hash' => 'mgr-rev',
+                            'status' => 'SUCCESS',
+                            'report' => ['riskscore' => 40],
+                        ],
+                    ],
+                ], 200);
+            }
+
+            return Http::response(['error' => 'unexpected'], 500);
+        });
 
         $telegram = Mockery::mock(TelegramService::class);
         $telegram->shouldReceive('editMessageText')
@@ -146,7 +177,7 @@ class CryptoManagerAmlUiTest extends TestCase
             ->withArgs(function (string $chatId, int $messageId, string $text, $markup) {
                 return str_contains($text, 'REVIEW')
                     && str_contains($text, 'riskScore: 40')
-                    && str_contains($text, 'medium')
+                    && str_contains($text, 'reportId: mgr-rev')
                     && is_array($markup);
             })
             ->andReturn(['status' => 200, 'body' => json_encode(['ok' => true])]);
@@ -165,7 +196,7 @@ class CryptoManagerAmlUiTest extends TestCase
 
         $this->assertSame(CryptoAmlStatus::REVIEW, $result['status']);
         $this->assertSame(OrderPaymentStatus::PENDING, $payment->fresh()->status);
-        $this->assertSame(GetBlockRiskBand::MEDIUM, $tx->fresh()->aml_provider_category);
+        $this->assertNull($tx->fresh()->aml_provider_category);
         $this->assertNotEmpty(data_get($payment->fresh()->payment_details, 'telegram_aml_fingerprint'));
     }
 

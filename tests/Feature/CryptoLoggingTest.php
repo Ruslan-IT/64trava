@@ -52,8 +52,10 @@ class CryptoLoggingTest extends TestCase
         parent::setUp();
 
         config([
-            'services.getblock_aml.api_token' => '',
-            'services.getblock_aml.base_url' => 'https://services.getblock.io/v1/aml',
+            'services.getblock_net_aml.api_token' => '',
+            'services.getblock_net_aml.url' => 'https://api.getblock.net/rpc/v1/request',
+            'services.getblock_net_aml.poll_interval_ms' => 1,
+            'services.getblock_net_aml.poll_max_attempts' => 5,
         ]);
 
         app(CryptoWalletSettingsService::class)->forgetCache();
@@ -190,12 +192,28 @@ class CryptoLoggingTest extends TestCase
 
     public function test_aml_http_error_is_logged_via_mock(): void
     {
-        config(['services.getblock_aml.api_token' => 'test-token']);
+        config(['services.getblock_net_aml.api_token' => 'test-token']);
         Log::spy();
 
-        Http::fake([
-            'services.getblock.io/v1/aml/tx-check' => Http::response(['error' => 'unavailable'], 503),
-        ]);
+        Http::fake(function (\Illuminate\Http\Client\Request $request) {
+            $method = (string) ($request['method'] ?? '');
+            if ($method === 'checkup.findreport') {
+                return Http::response([
+                    'jsonrpc' => '2.0',
+                    'id' => $request['id'],
+                    'error' => ['code' => -40006, 'message' => 'User checking not found'],
+                ], 200);
+            }
+            if ($method === 'checkup.checktx') {
+                return Http::response([
+                    'jsonrpc' => '2.0',
+                    'id' => $request['id'],
+                    'error' => ['code' => -40008, 'message' => 'Service temporarily unavailable'],
+                ], 200);
+            }
+
+            return Http::response(['error' => 'unexpected'], 500);
+        });
 
         $payment = $this->createPayment('USDT', '2', $this->usdtAddress, Carbon::parse('2026-12-14 11:00:00'), 'ORD-LOG-AML2');
         $tx = CryptoIncomingTransaction::query()->create([
@@ -221,7 +239,7 @@ class CryptoLoggingTest extends TestCase
         $result = app(CryptoAmlCheckService::class)->checkIncoming($tx);
 
         $this->assertSame(CryptoAmlStatus::ERROR, $result['status']);
-        Log::shouldHaveReceived('error')->withArgs(fn ($message) => $message === 'crypto.aml.http_failed')->once();
+        Log::shouldHaveReceived('error')->withArgs(fn ($message) => $message === 'crypto.aml.checktx_failed')->once();
     }
 
     public function test_invoice_failure_is_logged(): void

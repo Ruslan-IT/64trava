@@ -167,7 +167,10 @@ class CryptoIncomingTransaction extends Model
             'AML: '.CryptoAmlStatus::label($this->aml_status),
         ];
 
-        if ($this->aml_risk_score !== null) {
+        $rawScore = $this->latestAmlCheck?->rawRiskScore();
+        if ($rawScore !== null && $rawScore !== '') {
+            $lines[] = 'riskScore: '.$rawScore;
+        } elseif ($this->aml_risk_score !== null) {
             $lines[] = 'riskScore: '.$this->aml_risk_score;
         }
 
@@ -178,6 +181,15 @@ class CryptoIncomingTransaction extends Model
         $reportId = $this->latestAmlCheck?->report_id;
         if (filled($reportId)) {
             $lines[] = 'reportId: '.$reportId;
+        }
+
+        $pdf = $this->latestAmlCheck?->pdfLink();
+        if ($pdf) {
+            $lines[] = 'PDF: '.$pdf;
+        }
+        $share = $this->latestAmlCheck?->shareLink();
+        if ($share) {
+            $lines[] = 'Share: '.$share;
         }
 
         if ($this->aml_checked_at) {

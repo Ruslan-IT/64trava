@@ -5,58 +5,118 @@
 
         <h2 class="section-title">1. Регион доставки</h2>
 
-        <div class="region-fields">
+        <input type="hidden" name="city_scope" value="{{ $selectedCityScope }}">
+        <input type="hidden" name="city_id" value="{{ $selectedCityId ?? '' }}">
+
+        <div class="region-fields region-fields--geo">
 
             <div class="form-field">
-
-                <label for="city_scope">
-                    Город / населённый пункт
-                </label>
-
+                <label for="country_id">Страна</label>
                 <select
-                    id="city_scope"
-                    name="city_scope"
-                    wire:model.live="selectedCityScope"
+                    id="country_id"
+                    name="country_id"
+                    wire:model.live="selectedCountryId"
                     required
                 >
-                    @foreach($cityScopeOptions as $value => $label)
-                        <option value="{{ $value }}">
-                            {{ $label }}
-                        </option>
+                    <option value="">Выберите страну</option>
+                    @foreach($countries as $country)
+                        <option value="{{ $country->id }}">{{ $country->name }}</option>
                     @endforeach
                 </select>
-
-                @error('city_scope')
-                <div class="checkout-error">
-                    {{ $message }}
-                </div>
+                @error('country_id')
+                <div class="checkout-error">{{ $message }}</div>
                 @enderror
-
             </div>
 
-            @if($selectedCityScope === \App\Support\CheckoutCityScope::OTHER)
-                <div class="form-field">
+            @if($usesRegionDirectory)
+                <div class="form-field" wire:key="region-field-{{ $selectedCountryId }}">
+                    <label for="region_id">Регион / область</label>
+                    <select
+                        id="region_id"
+                        name="region_id"
+                        wire:model.live="selectedRegionId"
+                        required
+                    >
+                        <option value="">Выберите регион</option>
+                        @foreach($regions as $region)
+                            <option value="{{ $region->id }}">{{ $region->name }}</option>
+                        @endforeach
+                    </select>
+                    @error('region_id')
+                    <div class="checkout-error">{{ $message }}</div>
+                    @enderror
+                </div>
 
-                    <label for="custom_city">
-                        Укажите ваш город
-                    </label>
+                @if($selectedRegionId)
+                    <div class="form-field form-field--span form-field--city-combobox" wire:key="city-field-{{ $selectedRegionId }}">
+                        <label for="custom_city">Укажите ваш город</label>
+                        <div class="city-combobox" wire:click.outside="closeCitySuggestions">
+                            <input
+                                type="text"
+                                id="custom_city"
+                                name="custom_city"
+                                class="city-combobox__input"
+                                wire:model.live.debounce.300ms="customCity"
+                                wire:focus="openCitySuggestions"
+                                wire:keydown.arrow-down.prevent="highlightNextCitySuggestion"
+                                wire:keydown.arrow-up.prevent="highlightPreviousCitySuggestion"
+                                wire:keydown.enter.prevent="confirmHighlightedCitySuggestion"
+                                wire:keydown.escape="closeCitySuggestions"
+                                role="combobox"
+                                aria-autocomplete="list"
+                                aria-expanded="{{ $showCitySuggestions ? 'true' : 'false' }}"
+                                aria-controls="city-suggestions-list"
+                                aria-activedescendant="{{ $showCitySuggestions && $citySuggestionIndex >= 0 ? 'city-option-'.$citySuggestionIndex : '' }}"
+                                placeholder="Начните вводить название города"
+                                autocomplete="off"
+                                required
+                            >
 
+                            @if($showCitySuggestions)
+                                <div
+                                    id="city-suggestions-list"
+                                    class="city-suggestions"
+                                    role="listbox"
+                                    aria-label="Найденные города"
+                                >
+                                    @foreach($cityOptions as $index => $cityOption)
+                                        <div
+                                            id="city-option-{{ $index }}"
+                                            class="city-suggestions__item {{ $citySuggestionIndex === $index ? 'is-active' : '' }}"
+                                            role="option"
+                                            tabindex="0"
+                                            aria-selected="{{ $citySuggestionIndex === $index ? 'true' : 'false' }}"
+                                            wire:mousedown.prevent="selectCity({{ $cityOption->id }})"
+                                            wire:keydown.enter.prevent="selectCity({{ $cityOption->id }})"
+                                            wire:keydown.space.prevent="selectCity({{ $cityOption->id }})"
+                                        >{{ $cityOption->name }}</div>
+                                    @endforeach
+                                </div>
+                            @endif
+                        </div>
+
+                        @error('city_id')
+                        <div class="checkout-error">{{ $message }}</div>
+                        @enderror
+                        @error('custom_city')
+                        <div class="checkout-error">{{ $message }}</div>
+                        @enderror
+                    </div>
+                @endif
+            @else
+                <div class="form-field" wire:key="foreign-city-{{ $selectedCountryId }}">
+                    <label for="custom_city">Укажите ваш город</label>
                     <input
                         type="text"
                         id="custom_city"
                         name="custom_city"
-                        wire:model="customCity"
-                        value="{{ old('custom_city', $customCity) }}"
-                        placeholder="Введите ваш город, населённый пункт"
+                        wire:model.live="customCity"
+                        placeholder="Введите название города"
                         required
                     >
-
                     @error('custom_city')
-                    <div class="checkout-error">
-                        {{ $message }}
-                    </div>
+                    <div class="checkout-error">{{ $message }}</div>
                     @enderror
-
                 </div>
             @endif
 

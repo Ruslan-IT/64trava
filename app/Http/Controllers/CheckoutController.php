@@ -370,6 +370,18 @@ class CheckoutController extends Controller
 
             'city' => $city,
 
+            'country' => $submission['country_name'] ?? '',
+
+            'region' => $submission['region_name'] ?? '',
+
+            'city_name' => $submission['city_name'] ?? $city,
+
+            'country_id' => $submission['country']?->id,
+
+            'region_id' => $submission['region']?->id,
+
+            'city_id' => $submission['city_model']?->id,
+
             'address' => CheckoutSubmission::resolveAddress($fieldValues),
 
             'comment' => CheckoutSubmission::resolveComment($fieldValues),
@@ -386,7 +398,11 @@ class CheckoutController extends Controller
 
             'fields' => $fieldValues,
 
-            'extra_fields' => CheckoutSubmission::extraFieldRows($deliveryMethod->fields, $fieldValues),
+            'extra_fields' => array_values(array_filter([
+                ! empty($submission['country_name']) ? ['Страна', $submission['country_name']] : null,
+                ! empty($submission['region_name']) ? ['Регион', $submission['region_name']] : null,
+                ...CheckoutSubmission::extraFieldRows($deliveryMethod->fields, $fieldValues),
+            ])),
 
             'promo_code' => (
                 !empty($validated['promo_code'])

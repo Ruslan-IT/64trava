@@ -148,8 +148,13 @@ class OrderPaymentInfolist
                             : CryptoAmlStatus::label(CryptoAmlStatus::NONE)),
 
                     TextEntry::make('crypto_risk_score')
-                        ->label('riskScore GetBlock')
-                        ->state(fn (OrderPayment $record): string => (string) ($record->primaryCryptoIncoming()?->aml_risk_score ?? '—')),
+                        ->label('riskScore (исходный)')
+                        ->state(function (OrderPayment $record): string {
+                            $check = $record->primaryCryptoIncoming()?->latestAmlCheck;
+                            $raw = $check?->rawRiskScore();
+
+                            return $raw !== null && $raw !== '' ? (string) $raw : '—';
+                        }),
 
                     TextEntry::make('crypto_provider_category')
                         ->label('Provider category')
@@ -163,13 +168,29 @@ class OrderPaymentInfolist
                         }),
 
                     TextEntry::make('crypto_report_id')
-                        ->label('reportId')
+                        ->label('Report ID (check.hash)')
                         ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->latestAmlCheck?->report_id ?? '—')
                         ->columnSpanFull(),
 
                     TextEntry::make('crypto_aml_checked_at')
                         ->label('AML проверено')
                         ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->aml_checked_at?->format('d.m.Y H:i') ?? '—'),
+
+                    TextEntry::make('crypto_aml_pdf')
+                        ->label('PDF отчёт')
+                        ->state(fn (OrderPayment $record): ?string => $record->primaryCryptoIncoming()?->latestAmlCheck?->pdfLink())
+                        ->url(fn (OrderPayment $record): ?string => $record->primaryCryptoIncoming()?->latestAmlCheck?->pdfLink())
+                        ->openUrlInNewTab()
+                        ->placeholder('—')
+                        ->columnSpanFull(),
+
+                    TextEntry::make('crypto_aml_share')
+                        ->label('Share link')
+                        ->state(fn (OrderPayment $record): ?string => $record->primaryCryptoIncoming()?->latestAmlCheck?->shareLink())
+                        ->url(fn (OrderPayment $record): ?string => $record->primaryCryptoIncoming()?->latestAmlCheck?->shareLink())
+                        ->openUrlInNewTab()
+                        ->placeholder('—')
+                        ->columnSpanFull(),
 
                     TextEntry::make('crypto_explorer')
                         ->label('Explorer')
@@ -195,12 +216,12 @@ class OrderPaymentInfolist
                         ->columnSpanFull(),
 
                     TextEntry::make('crypto_aml_usage')
-                        ->label('Остаток проверок GetBlock')
+                        ->label('Остаток проверок GetBlock.net')
                         ->state(function (): string {
                             try {
                                 return app(CryptoAmlCheckService::class)->usageSnapshot()['label'];
                             } catch (\Throwable) {
-                                return 'Остаток AML недоступен';
+                                return 'Баланс пока неизвестен';
                             }
                         })
                         ->columnSpanFull(),

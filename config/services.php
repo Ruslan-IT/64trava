@@ -52,21 +52,21 @@ return [
     ],
 
     /*
-    | GetBlock Crypto AML REST (paid per successful tx-check). Not used for chain monitoring.
-    | Base: https://services.getblock.io/v1/aml — POST /tx-check, GET /usage (free).
-    | @see https://docs.getblock.dev/crypto-aml/run-check-via-api/
+    | GetBlock.net AML JSON-RPC (paid checkup.checktx). Not used for chain monitoring.
+    | Endpoint: https://api.getblock.net/rpc/v1/request
+    | @see https://getblock.net/api/documentation
     */
-    'getblock_aml' => [
-        'base_url' => env('GETBLOCK_AML_BASE_URL', 'https://services.getblock.io/v1/aml'),
-        'api_token' => env('GETBLOCK_AML_API_TOKEN'),
-        'timeout' => (int) env('GETBLOCK_AML_TIMEOUT', 30),
-        // Shop policy aligned with GetBlock bands by default:
-        // 0–24 Low → clean; 25–49 Medium → review; 50–100 High/Very high → suspicious.
-        // Low is NOT a guarantee of safety — manager still confirms payment.
-        'clean_max_score' => (int) env('GETBLOCK_AML_CLEAN_MAX_SCORE', 24),
-        'suspicious_min_score' => (int) env('GETBLOCK_AML_SUSPICIOUS_MIN_SCORE', 50),
-        // Reclaim abandoned "checking" claims after this many seconds.
-        'checking_stale_seconds' => (int) env('GETBLOCK_AML_CHECKING_STALE_SECONDS', 120),
+    'getblock_net_aml' => [
+        'url' => env('GETBLOCK_NET_AML_URL', 'https://api.getblock.net/rpc/v1/request'),
+        'api_token' => env('GETBLOCK_NET_AML_API_TOKEN'),
+        'timeout' => (int) env('GETBLOCK_NET_AML_TIMEOUT', 30),
+        'poll_interval_ms' => (int) env('GETBLOCK_NET_AML_POLL_INTERVAL_MS', 1500),
+        'poll_max_attempts' => (int) env('GETBLOCK_NET_AML_POLL_MAX_ATTEMPTS', 20),
+        'checking_stale_seconds' => (int) env('GETBLOCK_NET_AML_CHECKING_STALE_SECONDS', 120),
+        // riskscore scale on getblock.net is ambiguous until confirmed against a real report.
+        'score_scale_confirmed' => (bool) env('GETBLOCK_NET_AML_SCORE_SCALE_CONFIRMED', false),
+        'clean_max_score' => (int) env('GETBLOCK_NET_AML_CLEAN_MAX_SCORE', 24),
+        'suspicious_min_score' => (int) env('GETBLOCK_NET_AML_SUSPICIOUS_MIN_SCORE', 50),
     ],
 
 
