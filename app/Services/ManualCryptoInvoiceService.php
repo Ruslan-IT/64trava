@@ -4,9 +4,11 @@ namespace App\Services;
 
 use App\Models\CheckoutPaymentMethod;
 use App\Models\OrderPayment;
+use App\Support\CryptoLog;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Throwable;
 
 class ManualCryptoInvoiceService
 {
@@ -51,43 +53,65 @@ class ManualCryptoInvoiceService
         string $asset,
         CheckoutPaymentMethod $method,
     ): array {
-        $asset = $this->normalizeAsset($asset);
+        try {
+            $asset = $this->normalizeAsset($asset);
 
-        if ($amountRub <= 0 || ! is_finite($amountRub)) {
-            throw new RuntimeException('Сумма заказа для криптосчёта должна быть больше нуля.');
+            if ($amountRub <= 0 || ! is_finite($amountRub)) {
+                throw new RuntimeException('Сумма заказа для криптосчёта должна быть больше нуля.');
+            }
+
+            if (! $this->wallets->canAccept($asset)) {
+                throw new RuntimeException($this->wallets->unavailableReason($asset));
+            }
+
+            $settings = $this->wallets->publicSettings();
+            $fx = $this->exchangeRates->rubToUsd($amountRub);
+
+            if (! is_numeric($fx['rate']) || (float) $fx['rate'] <= 0 || ! is_finite((float) $fx['rate'])) {
+                throw new RuntimeException('Курс USD/RUB должен быть положительным числом.');
+            }
+
+            if (! is_numeric($fx['usd']) || (float) $fx['usd'] <= 0 || ! is_finite((float) $fx['usd'])) {
+                throw new RuntimeException('Не удалось рассчитать сумму в USD.');
+            }
+
+            if ($asset === CryptoWalletSettingsService::ASSET_USDT) {
+                $invoice = $this->buildUsdtInvoice($settings, $fx);
+            } else {
+                $invoice = $this->buildBtcInvoice($settings, $fx, $amountRub);
+            }
+
+            $created = OrderPayment::createManualCryptoPending(
+                orderNumber: $orderNumber,
+                amountRub: $amountRub,
+                method: $method,
+                invoice: $invoice,
+            );
+
+            CryptoLog::info('crypto.invoice.created', [
+                'stage' => 'invoice',
+                'asset' => $asset,
+                'network' => $asset === CryptoWalletSettingsService::ASSET_USDT ? 'trc20' : 'bitcoin',
+                'order_number' => $orderNumber,
+                'payment_id' => $created['payment']->id,
+                'pay_currency' => $invoice['pay_currency'] ?? null,
+                'pay_amount' => $invoice['pay_amount'] ?? null,
+            ]);
+
+            $this->notifyManagerAboutNewInvoice($created['payment']);
+
+            return $created;
+        } catch (Throwable $exception) {
+            CryptoLog::error('crypto.invoice.failed', [
+                'stage' => 'invoice',
+                'asset' => $asset ?? null,
+                'order_number' => $orderNumber,
+                'exception' => $exception,
+                'message' => $exception->getMessage(),
+            ]);
+
+            throw $exception;
         }
-
-        if (! $this->wallets->canAccept($asset)) {
-            throw new RuntimeException($this->wallets->unavailableReason($asset));
-        }
-
-        $settings = $this->wallets->publicSettings();
-        $fx = $this->exchangeRates->rubToUsd($amountRub);
-
-        if (! is_numeric($fx['rate']) || (float) $fx['rate'] <= 0 || ! is_finite((float) $fx['rate'])) {
-            throw new RuntimeException('Курс USD/RUB должен быть положительным числом.');
-        }
-
-        if (! is_numeric($fx['usd']) || (float) $fx['usd'] <= 0 || ! is_finite((float) $fx['usd'])) {
-            throw new RuntimeException('Не удалось рассчитать сумму в USD.');
-        }
-
-        if ($asset === CryptoWalletSettingsService::ASSET_USDT) {
-            $invoice = $this->buildUsdtInvoice($settings, $fx);
-        } else {
-            $invoice = $this->buildBtcInvoice($settings, $fx, $amountRub);
-        }
-
-        $created = OrderPayment::createManualCryptoPending(
-            orderNumber: $orderNumber,
-            amountRub: $amountRub,
-            method: $method,
-            invoice: $invoice,
-        );
-
-        $this->notifyManagerAboutNewInvoice($created['payment']);
-
-        return $created;
     }
 
     private function notifyManagerAboutNewInvoice(OrderPayment $payment): void

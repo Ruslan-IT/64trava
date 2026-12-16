@@ -6,6 +6,7 @@ use App\Models\CryptoAddressMonitor;
 use App\Models\CryptoIncomingTransaction;
 use App\Models\OrderPayment;
 use App\Support\CryptoAmlStatus;
+use App\Support\CryptoLog;
 use App\Support\OrderPaymentStatus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -85,6 +86,14 @@ class CryptoIncomingMatcherService
         $candidates = $this->candidatePayments($tx);
 
         if ($candidates->isEmpty()) {
+            CryptoLog::warning('crypto.match.no_payment', [
+                'stage' => 'match',
+                'asset' => $tx->asset,
+                'network' => $tx->network,
+                'txid' => $tx->txid,
+                'message' => 'no open invoice candidates for incoming tx',
+            ]);
+
             return 'skipped';
         }
 
@@ -123,6 +132,15 @@ class CryptoIncomingMatcherService
                 'match_note' => 'multiple invoices with same remaining amount',
             ])->save();
 
+            CryptoLog::warning('crypto.match.ambiguous', [
+                'stage' => 'match',
+                'asset' => $tx->asset,
+                'network' => $tx->network,
+                'txid' => $tx->txid,
+                'message' => 'multiple invoices with same remaining amount',
+                'candidates' => count($exact),
+            ]);
+
             return 'ambiguous';
         }
 
@@ -137,6 +155,15 @@ class CryptoIncomingMatcherService
                     'match_status' => CryptoIncomingTransaction::MATCH_AMBIGUOUS,
                     'match_note' => 'multiple open invoices; need exact amount',
                 ])->save();
+
+                CryptoLog::warning('crypto.match.ambiguous', [
+                    'stage' => 'match',
+                    'asset' => $tx->asset,
+                    'network' => $tx->network,
+                    'txid' => $tx->txid,
+                    'message' => 'multiple open invoices; need exact amount',
+                    'candidates' => count($open),
+                ]);
 
                 return 'ambiguous';
             }
@@ -155,6 +182,16 @@ class CryptoIncomingMatcherService
         $result = $this->assign($tx, $payment);
 
         if (in_array($result, ['matched', 'partial', 'over', 'late'], true)) {
+            CryptoLog::info('crypto.match.assigned', [
+                'stage' => 'match',
+                'asset' => $tx->asset,
+                'network' => $tx->network,
+                'txid' => $tx->txid,
+                'payment_id' => $payment->id,
+                'order_number' => $payment->order_number,
+                'match_result' => $result,
+            ]);
+
             try {
                 $freshTx = $tx->fresh(['latestAmlCheck']);
                 $freshPayment = $payment->fresh();
@@ -164,6 +201,8 @@ class CryptoIncomingMatcherService
             } catch (\Throwable $exception) {
                 Log::channel('telegram')->error('notifyMatchedOnce failed after crypto match', [
                     'txid' => $tx->txid,
+                    'payment_id' => $payment->id,
+                    'order_number' => $payment->order_number,
                     'exception' => $exception->getMessage(),
                 ]);
             }

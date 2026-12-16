@@ -5,8 +5,8 @@ namespace App\Services;
 use App\Models\CryptoIncomingTransaction;
 use App\Services\Crypto\MempoolSpaceClient;
 use App\Services\Crypto\TronGridClient;
+use App\Support\CryptoLog;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class CryptoIncomingDetectionService
@@ -32,14 +32,23 @@ class CryptoIncomingDetectionService
         $address = trim((string) ($settings['btc_address'] ?? ''));
 
         if ($address === '' || ! $this->wallets->isValidBtcAddress($address)) {
-            Log::info('crypto.detect.btc.skipped', ['reason' => 'no_valid_btc_address']);
+            CryptoLog::info('crypto.detect.btc.skipped', [
+                'stage' => 'detect',
+                'asset' => 'btc',
+                'network' => 'bitcoin',
+                'reason' => 'no_valid_btc_address',
+            ]);
 
             return ['created' => 0, 'updated' => 0, 'skipped' => 0, 'ignored_old' => 0];
         }
 
+        $startedAt = microtime(true);
         $monitor = $this->monitors->ensure(CryptoIncomingTransaction::ASSET_BTC, $address);
 
-        Log::info('crypto.detect.btc.start', [
+        CryptoLog::info('crypto.detect.btc.start', [
+            'stage' => 'detect',
+            'asset' => 'btc',
+            'network' => 'bitcoin',
             'address' => $address,
             'monitored_from_at' => optional($monitor->monitored_from_at)?->toIso8601String(),
             'endpoint' => rtrim((string) config('services.mempool.base_url', 'https://mempool.space'), '/').'/api/address/{address}/txs',
@@ -73,19 +82,33 @@ class CryptoIncomingDetectionService
                 $ignoredOld += $result['ignored_old'];
             } catch (Throwable $exception) {
                 $skipped++;
-                Log::warning('crypto.detect.btc.row_failed', [
+                CryptoLog::warning('crypto.detect.btc.row_failed', [
+                    'stage' => 'detect',
+                    'asset' => 'btc',
+                    'network' => 'bitcoin',
                     'txid' => is_string($tx['txid'] ?? null) ? $tx['txid'] : null,
-                    'exception' => $exception->getMessage(),
+                    'exception' => $exception,
                 ]);
             }
         }
 
-        return [
+        $stats = [
             'created' => $created,
             'updated' => $updated,
             'skipped' => $skipped,
             'ignored_old' => $ignoredOld,
         ];
+
+        CryptoLog::info('crypto.detect.btc.done', array_merge($stats, [
+            'stage' => 'detect',
+            'asset' => 'btc',
+            'network' => 'bitcoin',
+            'address' => $address,
+            'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000),
+            'fetched' => count($transactions),
+        ]));
+
+        return $stats;
     }
 
     /**
@@ -97,14 +120,23 @@ class CryptoIncomingDetectionService
         $address = trim((string) ($settings['usdt_address'] ?? ''));
 
         if ($address === '' || ! $this->wallets->isValidUsdtTrc20Address($address)) {
-            Log::info('crypto.detect.usdt.skipped', ['reason' => 'no_valid_usdt_address']);
+            CryptoLog::info('crypto.detect.usdt.skipped', [
+                'stage' => 'detect',
+                'asset' => 'usdt',
+                'network' => 'trc20',
+                'reason' => 'no_valid_usdt_address',
+            ]);
 
             return ['created' => 0, 'updated' => 0, 'skipped' => 0, 'ignored_old' => 0];
         }
 
+        $startedAt = microtime(true);
         $monitor = $this->monitors->ensure(CryptoIncomingTransaction::ASSET_USDT, $address);
 
-        Log::info('crypto.detect.usdt.start', [
+        CryptoLog::info('crypto.detect.usdt.start', [
+            'stage' => 'detect',
+            'asset' => 'usdt',
+            'network' => 'trc20',
             'address' => $address,
             'contract' => TronGridClient::USDT_TRC20_CONTRACT,
             'monitored_from_at' => optional($monitor->monitored_from_at)?->toIso8601String(),
@@ -137,19 +169,33 @@ class CryptoIncomingDetectionService
                 $ignoredOld += $result['ignored_old'];
             } catch (Throwable $exception) {
                 $skipped++;
-                Log::warning('crypto.detect.usdt.row_failed', [
+                CryptoLog::warning('crypto.detect.usdt.row_failed', [
+                    'stage' => 'detect',
+                    'asset' => 'usdt',
+                    'network' => 'trc20',
                     'txid' => is_string($row['transaction_id'] ?? null) ? $row['transaction_id'] : null,
-                    'exception' => $exception->getMessage(),
+                    'exception' => $exception,
                 ]);
             }
         }
 
-        return [
+        $stats = [
             'created' => $created,
             'updated' => $updated,
             'skipped' => $skipped,
             'ignored_old' => $ignoredOld,
         ];
+
+        CryptoLog::info('crypto.detect.usdt.done', array_merge($stats, [
+            'stage' => 'detect',
+            'asset' => 'usdt',
+            'network' => 'trc20',
+            'address' => $address,
+            'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000),
+            'fetched' => count($rows),
+        ]));
+
+        return $stats;
     }
 
     /**
@@ -195,7 +241,7 @@ class CryptoIncomingDetectionService
 
             $value = $vout['value'] ?? null;
             if (! is_int($value) && ! (is_string($value) && ctype_digit($value))) {
-                Log::warning('crypto.detect.btc.invalid_vout_value', [
+                CryptoLog::warning('crypto.detect.btc.invalid_vout_value', [
                     'txid' => $txid,
                     'value' => $value,
                 ]);
@@ -214,7 +260,7 @@ class CryptoIncomingDetectionService
 
         $amount = $this->formatBtcAmount($receivedSats);
         if (! $this->isPersistableAmount($amount)) {
-            Log::warning('crypto.detect.btc.amount_rejected', [
+            CryptoLog::warning('crypto.detect.btc.amount_rejected', [
                 'txid' => $txid,
                 'received_sats' => $receivedSats,
                 'amount' => $amount,
@@ -281,7 +327,7 @@ class CryptoIncomingDetectionService
 
         $contract = trim((string) data_get($row, 'token_info.address', ''));
         if ($contract === '' || strcasecmp($contract, TronGridClient::USDT_TRC20_CONTRACT) !== 0) {
-            Log::info('crypto.detect.usdt.skipped_non_usdt_contract', [
+            CryptoLog::info('crypto.detect.usdt.skipped_non_usdt_contract', [
                 'txid' => $txid,
                 'contract' => $contract !== '' ? $contract : null,
             ]);
@@ -291,7 +337,7 @@ class CryptoIncomingDetectionService
 
         $symbol = strtoupper(trim((string) data_get($row, 'token_info.symbol', '')));
         if ($symbol !== '' && $symbol !== 'USDT') {
-            Log::info('crypto.detect.usdt.skipped_non_usdt_symbol', [
+            CryptoLog::info('crypto.detect.usdt.skipped_non_usdt_symbol', [
                 'txid' => $txid,
                 'symbol' => $symbol,
             ]);
@@ -301,7 +347,7 @@ class CryptoIncomingDetectionService
 
         $decimalsRaw = data_get($row, 'token_info.decimals');
         if (! is_int($decimalsRaw) && ! (is_string($decimalsRaw) && ctype_digit($decimalsRaw))) {
-            Log::warning('crypto.detect.usdt.invalid_decimals', [
+            CryptoLog::warning('crypto.detect.usdt.invalid_decimals', [
                 'txid' => $txid,
                 'decimals' => $decimalsRaw,
             ]);
@@ -312,7 +358,7 @@ class CryptoIncomingDetectionService
         $decimals = (int) $decimalsRaw;
         // Official USDT TRC-20 uses 6 decimals; reject unexpected values instead of guessing.
         if ($decimals !== 6) {
-            Log::warning('crypto.detect.usdt.unexpected_decimals', [
+            CryptoLog::warning('crypto.detect.usdt.unexpected_decimals', [
                 'txid' => $txid,
                 'decimals' => $decimals,
             ]);
@@ -322,7 +368,7 @@ class CryptoIncomingDetectionService
 
         $rawValue = $this->normalizeIntegerString($row['value'] ?? null);
         if ($rawValue === null || $rawValue === '0') {
-            Log::warning('crypto.detect.usdt.invalid_value', [
+            CryptoLog::warning('crypto.detect.usdt.invalid_value', [
                 'txid' => $txid,
                 'value' => $row['value'] ?? null,
             ]);
@@ -332,7 +378,7 @@ class CryptoIncomingDetectionService
 
         $amount = $this->formatTokenAmount($rawValue, $decimals);
         if (! $this->isPersistableAmount($amount)) {
-            Log::warning('crypto.detect.usdt.amount_rejected', [
+            CryptoLog::warning('crypto.detect.usdt.amount_rejected', [
                 'txid' => $txid,
                 'raw_value' => $rawValue,
                 'decimals' => $decimals,
@@ -547,7 +593,12 @@ class CryptoIncomingDetectionService
                 $result['btc'] = $this->detectBtc();
             }
         } catch (Throwable $exception) {
-            Log::error('crypto.detect.btc.failed', ['exception' => $exception->getMessage()]);
+            CryptoLog::error('crypto.detect.btc.failed', [
+                'stage' => 'detect',
+                'asset' => 'btc',
+                'network' => 'bitcoin',
+                'exception' => $exception,
+            ]);
             throw $exception;
         }
 
@@ -556,7 +607,12 @@ class CryptoIncomingDetectionService
                 $result['usdt'] = $this->detectUsdt();
             }
         } catch (Throwable $exception) {
-            Log::error('crypto.detect.usdt.failed', ['exception' => $exception->getMessage()]);
+            CryptoLog::error('crypto.detect.usdt.failed', [
+                'stage' => 'detect',
+                'asset' => 'usdt',
+                'network' => 'trc20',
+                'exception' => $exception,
+            ]);
             throw $exception;
         }
 

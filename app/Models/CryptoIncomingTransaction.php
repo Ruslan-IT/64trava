@@ -184,6 +184,11 @@ class CryptoIncomingTransaction extends Model
             $lines[] = 'AML checked: '.$this->aml_checked_at->format('d.m.Y H:i');
         }
 
+        $errorMessage = $this->latestAmlCheck?->error_message;
+        if (filled($errorMessage)) {
+            $lines[] = 'Ошибка: '.$errorMessage;
+        }
+
         $warning = CryptoAmlStatus::managerWarning($this->aml_status);
         if ($warning) {
             $lines[] = $warning;

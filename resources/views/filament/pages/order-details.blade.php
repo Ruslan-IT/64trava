@@ -1425,6 +1425,14 @@
                                                 {{ $cryptoIncoming->aml_checked_at?->format('d.m.Y H:i') ?: '—' }}
                                             </span>
                                         </div>
+                                        @if(filled($amlCheck?->error_message))
+                                            <div class="summary-row">
+                                                <span class="summary-label">Ошибка AML</span>
+                                                <span class="summary-value" style="word-break:break-word;">
+                                                    {{ $amlCheck->error_message }}
+                                                </span>
+                                            </div>
+                                        @endif
                                         @if($cryptoIncoming->explorerUrl())
                                             <div class="summary-row">
                                                 <span class="summary-label">Explorer</span>
@@ -1436,6 +1444,19 @@
                                             </div>
                                         @endif
                                     @endif
+                                    @php
+                                        try {
+                                            $amlUsageLabel = app(\App\Services\CryptoAmlCheckService::class)->usageSnapshot()['label'] ?? null;
+                                        } catch (\Throwable) {
+                                            $amlUsageLabel = 'Остаток AML недоступен';
+                                        }
+                                    @endphp
+                                    @if($amlUsageLabel)
+                                        <div class="summary-row">
+                                            <span class="summary-label">Остаток GetBlock</span>
+                                            <span class="summary-value" style="word-break:break-word;">{{ $amlUsageLabel }}</span>
+                                        </div>
+                                    @endif
                                 </div>
 
                                 @if($amlWarning)
@@ -1443,6 +1464,17 @@
                                         {{ $amlWarning }}
                                     </div>
                                 @endif
+
+                                <div class="payment-actions" style="margin-top:0.75rem;">
+                                    <button
+                                        type="button"
+                                        wire:click="refreshGetBlockAmlUsage"
+                                        class="filament-button filament-button-secondary"
+                                        style="width:100%;"
+                                    >
+                                        Обновить остаток AML (бесплатно)
+                                    </button>
+                                </div>
 
                                 @if($amlNeedsAttention && $amlCheck && is_array($amlCheck->response_payload))
                                     <details style="margin-top:0.75rem;">

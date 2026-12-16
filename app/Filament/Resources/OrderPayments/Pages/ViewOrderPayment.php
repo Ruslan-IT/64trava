@@ -7,6 +7,7 @@ use App\Models\OrderPayment;
 use App\Services\CryptoAmlCheckService;
 use App\Services\OrderPaymentActionService;
 use App\Support\CryptoAmlStatus;
+use App\Support\GetBlockAmlError;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
@@ -31,6 +32,23 @@ class ViewOrderPayment extends ViewRecord
                     );
 
                     return Storage::disk('local')->download($record->receipt_path);
+                }),
+
+            Action::make('refreshAmlUsage')
+                ->label('Остаток AML (бесплатно)')
+                ->color('gray')
+                ->visible(fn (OrderPayment $record): bool => $record->isManualCrypto())
+                ->action(function (CryptoAmlCheckService $aml): void {
+                    $snapshot = $aml->usageSnapshot(forceRefresh: true);
+                    $notification = Notification::make()
+                        ->title('Остаток AML GetBlock')
+                        ->body($snapshot['label']);
+                    if ($snapshot['ok']) {
+                        $notification->success();
+                    } else {
+                        $notification->warning();
+                    }
+                    $notification->send();
                 }),
 
             Action::make('runAmlCheck')
@@ -174,12 +192,21 @@ class ViewOrderPayment extends ViewRecord
             return;
         }
 
+        $body = CryptoAmlStatus::label($result['status']);
+        if (! empty($result['manager_message'])) {
+            $body .= "\n".$result['manager_message'];
+        } elseif (! empty($result['message']) && $result['status'] === CryptoAmlStatus::ERROR) {
+            $body .= "\n".$result['message'];
+        }
+
         $notification = Notification::make()
             ->title($result['billed'] ? 'AML выполнена (платный запрос)' : 'AML завершена без списания')
-            ->body(CryptoAmlStatus::label($result['status']));
+            ->body($body);
 
         if ($result['status'] === CryptoAmlStatus::CLEAN) {
             $notification->success();
+        } elseif (($result['error_code'] ?? null) === GetBlockAmlError::INSUFFICIENT_BALANCE) {
+            $notification->danger();
         } else {
             $notification->warning();
         }

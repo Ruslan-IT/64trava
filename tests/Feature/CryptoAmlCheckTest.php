@@ -13,10 +13,12 @@ use App\Services\CryptoIncomingMatcherService;
 use App\Services\CryptoWalletSettingsService;
 use App\Services\ManualCryptoManagerNotifyService;
 use App\Support\CryptoAmlStatus;
+use App\Support\GetBlockAmlError;
 use App\Support\GetBlockRiskBand;
 use App\Support\OrderPaymentStatus;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
@@ -62,6 +64,8 @@ class CryptoAmlCheckTest extends TestCase
             'services.getblock_aml.checking_stale_seconds' => 120,
             'services.getblock_aml.base_url' => 'https://services.getblock.io/v1/aml',
         ]);
+
+        Cache::forget(GetBlockAmlClient::USAGE_CACHE_KEY);
 
         $notify = Mockery::mock(ManualCryptoManagerNotifyService::class)->shouldIgnoreMissing();
         $this->app->instance(ManualCryptoManagerNotifyService::class, $notify);
@@ -659,6 +663,177 @@ class CryptoAmlCheckTest extends TestCase
 
         $this->assertSame(CryptoAmlStatus::ERROR, $result['status']);
         $this->assertFalse($result['billed']);
+    }
+
+    public function test_usage_endpoint_returns_remaining_units_without_billing(): void
+    {
+        Http::fake([
+            'services.getblock.io/v1/aml/usage' => Http::response([
+                'data' => [
+                    'meter' => 'aml.screen',
+                    'granted_units' => 100,
+                    'remaining_units' => 42,
+                    'reserved_units' => 1,
+                ],
+            ], 200),
+            'services.getblock.io/v1/aml/tx-check' => Http::response(['should' => 'not_call'], 500),
+        ]);
+
+        $usage = app(GetBlockAmlClient::class)->usage();
+
+        $this->assertTrue($usage['ok']);
+        $this->assertSame(42, $usage['remaining_units']);
+        $this->assertSame(100, $usage['granted_units']);
+        $this->assertSame(1, $usage['reserved_units']);
+        Http::assertSent(fn ($request) => $request->method() === 'GET'
+            && $request->url() === 'https://services.getblock.io/v1/aml/usage');
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'tx-check'));
+    }
+
+    public function test_insufficient_balance_402_is_error_not_clean_and_not_paid(): void
+    {
+        Http::fake([
+            'services.getblock.io/v1/aml/tx-check' => Http::response([
+                'error' => 'insufficient_balance',
+            ], 402),
+        ]);
+
+        [$payment, $tx] = $this->matchedUsdtIncoming('usdt_aml_402', '3.3');
+        $result = app(CryptoAmlCheckService::class)->checkIncoming($tx);
+
+        $this->assertSame(CryptoAmlStatus::ERROR, $result['status']);
+        $this->assertFalse($result['billed']);
+        $this->assertSame(GetBlockAmlError::INSUFFICIENT_BALANCE, $result['error_code']);
+        $this->assertSame(GetBlockAmlError::INSUFFICIENT_BALANCE_MESSAGE, $result['manager_message']);
+        $this->assertNotSame(CryptoAmlStatus::CLEAN, $result['status']);
+        $this->assertSame(OrderPaymentStatus::PENDING, $payment->fresh()->status);
+
+        $check = CryptoAmlCheck::query()->where('txid', 'usdt_aml_402')->first();
+        $this->assertSame(GetBlockAmlError::INSUFFICIENT_BALANCE_MESSAGE, $check->error_message);
+    }
+
+    public function test_cached_zero_remaining_blocks_paid_tx_check(): void
+    {
+        Http::fake([
+            'services.getblock.io/v1/aml/tx-check' => Http::response([
+                'data' => ['riskScore' => 1, 'reportId' => 'should-not'],
+            ], 200),
+        ]);
+
+        Cache::put(GetBlockAmlClient::USAGE_CACHE_KEY, [
+            'ok' => true,
+            'remaining_units' => 0,
+            'granted_units' => 10,
+            'reserved_units' => 0,
+            'fetched_at' => now()->toIso8601String(),
+        ], now()->addMinutes(5));
+
+        [$payment, $tx] = $this->matchedUsdtIncoming('usdt_aml_zero_cache', '2.7');
+        $result = app(CryptoAmlCheckService::class)->checkIncoming($tx);
+
+        $this->assertSame(CryptoAmlStatus::ERROR, $result['status']);
+        $this->assertFalse($result['billed']);
+        $this->assertSame(GetBlockAmlError::INSUFFICIENT_BALANCE, $result['error_code']);
+        $this->assertSame(OrderPaymentStatus::PENDING, $payment->fresh()->status);
+        Http::assertNothingSent();
+    }
+
+    public function test_invalid_api_key_401(): void
+    {
+        Http::fake([
+            'services.getblock.io/v1/aml/tx-check' => Http::response([
+                'error' => 'Invalid API key',
+            ], 401),
+        ]);
+
+        [, $tx] = $this->matchedUsdtIncoming('usdt_aml_401', '2.8');
+        $result = app(CryptoAmlCheckService::class)->checkIncoming($tx);
+
+        $this->assertSame(CryptoAmlStatus::ERROR, $result['status']);
+        $this->assertSame(GetBlockAmlError::INVALID_API_KEY, $result['error_code']);
+        $this->assertFalse($result['billed']);
+    }
+
+    public function test_revoked_api_key_403(): void
+    {
+        Http::fake([
+            'services.getblock.io/v1/aml/tx-check' => Http::response([
+                'error' => 'API key has been revoked',
+            ], 403),
+        ]);
+
+        [, $tx] = $this->matchedUsdtIncoming('usdt_aml_403', '2.9');
+        $result = app(CryptoAmlCheckService::class)->checkIncoming($tx);
+
+        $this->assertSame(CryptoAmlStatus::ERROR, $result['status']);
+        $this->assertSame(GetBlockAmlError::REVOKED_API_KEY, $result['error_code']);
+    }
+
+    public function test_rate_limit_429(): void
+    {
+        Http::fake([
+            'services.getblock.io/v1/aml/tx-check' => Http::response([
+                'error' => 'rate limit exceeded',
+            ], 429),
+        ]);
+
+        [, $tx] = $this->matchedUsdtIncoming('usdt_aml_429', '3.1');
+        $result = app(CryptoAmlCheckService::class)->checkIncoming($tx);
+
+        $this->assertSame(CryptoAmlStatus::ERROR, $result['status']);
+        $this->assertSame(GetBlockAmlError::RATE_LIMITED, $result['error_code']);
+        $this->assertFalse($result['billed']);
+    }
+
+    public function test_full_response_payload_is_persisted_on_success(): void
+    {
+        $payload = [
+            'schemaVersion' => '1.0',
+            'riskScore' => 15,
+            'reportId' => 'rep-full',
+            'activityExposure' => [['category' => 'mixer', 'share' => 1]],
+            'counterparties' => ['in' => ['abc' => 10], 'out' => []],
+        ];
+
+        Http::fake([
+            'services.getblock.io/v1/aml/tx-check' => Http::response(['data' => $payload], 200),
+        ]);
+
+        [, $tx] = $this->matchedUsdtIncoming('usdt_aml_full_payload', '4.1');
+        app(CryptoAmlCheckService::class)->checkIncoming($tx);
+
+        $check = CryptoAmlCheck::query()->where('txid', 'usdt_aml_full_payload')->first();
+        $this->assertEquals($payload, $check->response_payload);
+        $this->assertSame('rep-full', $check->report_id);
+        $this->assertSame(15, $check->risk_score);
+    }
+
+    public function test_usage_display_does_not_invent_balance_on_error(): void
+    {
+        Http::fake([
+            'services.getblock.io/v1/aml/usage' => Http::response(['error' => 'Invalid API key'], 401),
+        ]);
+
+        $snapshot = app(CryptoAmlCheckService::class)->usageSnapshot(forceRefresh: true);
+
+        $this->assertFalse($snapshot['ok']);
+        $this->assertNull($snapshot['remaining_units']);
+        $this->assertStringContainsString('недоступен', mb_strtolower($snapshot['label']));
+    }
+
+    public function test_manager_aml_block_includes_insufficient_balance_message(): void
+    {
+        Http::fake([
+            'services.getblock.io/v1/aml/tx-check' => Http::response([
+                'error' => 'insufficient_balance',
+            ], 402),
+        ]);
+
+        [, $tx] = $this->matchedUsdtIncoming('usdt_aml_tg_402', '4.2');
+        app(CryptoAmlCheckService::class)->checkIncoming($tx);
+
+        $block = $tx->fresh(['latestAmlCheck'])->managerAmlBlock();
+        $this->assertStringContainsString(GetBlockAmlError::INSUFFICIENT_BALANCE_MESSAGE, $block);
     }
 
     private function ensureAmlCategoryColumns(): void

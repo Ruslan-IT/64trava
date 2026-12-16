@@ -5,7 +5,7 @@ namespace App\Support;
 /**
  * Official GetBlock Crypto AML risk bands for riskScore 0–100.
  *
- * @see https://docs.getblock.io/crypto-aml/how-risk-scoring-works
+ * @see https://docs.getblock.dev/crypto-aml/how-risk-scoring-works
  */
 class GetBlockRiskBand
 {

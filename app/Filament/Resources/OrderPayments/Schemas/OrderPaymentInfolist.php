@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\OrderPayments\Schemas;
 
 use App\Models\OrderPayment;
+use App\Services\CryptoAmlCheckService;
 use App\Support\CryptoAmlStatus;
 use App\Support\OrderPaymentStatus;
 use Filament\Infolists\Components\TextEntry;
@@ -178,11 +179,30 @@ class OrderPaymentInfolist
                         ->placeholder('—')
                         ->columnSpanFull(),
 
+                    TextEntry::make('crypto_aml_error')
+                        ->label('Ошибка AML')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->latestAmlCheck?->error_message ?? '—')
+                        ->columnSpanFull()
+                        ->visible(fn (OrderPayment $record): bool => filled(
+                            $record->primaryCryptoIncoming()?->latestAmlCheck?->error_message
+                        )),
+
                     TextEntry::make('crypto_aml_warning')
                         ->label('Предупреждение AML')
                         ->state(fn (OrderPayment $record): string => CryptoAmlStatus::managerWarning(
                             $record->primaryCryptoIncoming()?->aml_status
                         ) ?? '—')
+                        ->columnSpanFull(),
+
+                    TextEntry::make('crypto_aml_usage')
+                        ->label('Остаток проверок GetBlock')
+                        ->state(function (): string {
+                            try {
+                                return app(CryptoAmlCheckService::class)->usageSnapshot()['label'];
+                            } catch (\Throwable) {
+                                return 'Остаток AML недоступен';
+                            }
+                        })
                         ->columnSpanFull(),
                 ])
                 ->columns(2),

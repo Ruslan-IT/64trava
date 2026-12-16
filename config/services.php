@@ -52,8 +52,9 @@ return [
     ],
 
     /*
-    | GetBlock Crypto AML (paid per successful tx-check). Not used for chain monitoring.
-    | @see https://docs.getblock.io/crypto-aml/run-check-via-api
+    | GetBlock Crypto AML REST (paid per successful tx-check). Not used for chain monitoring.
+    | Base: https://services.getblock.io/v1/aml — POST /tx-check, GET /usage (free).
+    | @see https://docs.getblock.dev/crypto-aml/run-check-via-api/
     */
     'getblock_aml' => [
         'base_url' => env('GETBLOCK_AML_BASE_URL', 'https://services.getblock.io/v1/aml'),

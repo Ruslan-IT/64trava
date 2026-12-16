@@ -6,7 +6,10 @@ use App\Models\CryptoAmlCheck;
 use App\Models\CryptoIncomingTransaction;
 use App\Services\Crypto\GetBlockAmlClient;
 use App\Support\CryptoAmlStatus;
+use App\Support\CryptoLog;
+use App\Support\GetBlockAmlError;
 use App\Support\GetBlockRiskBand;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -35,7 +38,9 @@ class CryptoAmlCheckService
      *     check_id: int|null,
      *     billed: bool,
      *     skipped: bool,
-     *     message: string|null
+     *     message: string|null,
+     *     error_code: string|null,
+     *     manager_message: string|null
      * }
      */
     public function checkIncoming(CryptoIncomingTransaction $incoming, bool $forceRetry = false): array
@@ -49,12 +54,22 @@ class CryptoAmlCheckService
                 'billed' => false,
                 'skipped' => true,
                 'message' => 'aml_requires_matched_incoming',
+                'error_code' => null,
+                'manager_message' => null,
             ];
+        }
+
+        $preflight = $this->preflightInsufficientBalance();
+        if ($preflight !== null) {
+            return $this->recordPreflightFailure($incoming, $forceRetry, $preflight);
         }
 
         $claim = $this->claimForCheck($incoming->id, $forceRetry);
         if ($claim['skipped']) {
-            return $claim;
+            return array_merge($claim, [
+                'error_code' => null,
+                'manager_message' => null,
+            ]);
         }
 
         /** @var CryptoIncomingTransaction $locked */
@@ -63,15 +78,30 @@ class CryptoAmlCheckService
         $check = $claim['check'];
         [$network, $asset] = $claim['network_asset'];
 
+        $logBase = [
+            'stage' => 'aml',
+            'asset' => $locked->asset,
+            'network' => $network,
+            'txid' => $locked->txid,
+            'payment_id' => $locked->order_payment_id,
+            'incoming_id' => $locked->id,
+            'check_id' => $check->id,
+        ];
+
         // HTTP outside the DB lock so the row is not held during network I/O.
         try {
             $result = $this->client->checkTransaction($locked->txid, $network, $asset);
         } catch (Throwable $exception) {
-            Log::error('crypto.aml.request_failed', [
-                'incoming_id' => $locked->id,
-                'txid' => $locked->txid,
-                'exception' => $exception->getMessage(),
-            ]);
+            $code = str_contains(mb_strtolower($exception->getMessage()), 'token is not configured')
+                ? GetBlockAmlError::MISSING_TOKEN
+                : GetBlockAmlError::UNKNOWN;
+            $managerMessage = GetBlockAmlError::managerMessage($code, $exception->getMessage());
+
+            CryptoLog::error('crypto.aml.request_failed', array_merge($logBase, [
+                'exception' => $exception,
+                'message' => $exception->getMessage(),
+                'error_code' => $code,
+            ]));
 
             return $this->finalizeAndNotify(
                 $locked->id,
@@ -81,12 +111,26 @@ class CryptoAmlCheckService
                 null,
                 null,
                 null,
-                'client_exception',
+                $managerMessage,
                 billed: false,
+                errorCode: $code,
+                managerMessage: $managerMessage,
             );
         }
 
         if (! $result['ok']) {
+            $code = $result['error_code'] ?? GetBlockAmlError::classify(
+                $result['http_status'] ?? null,
+                $result['error'] ?? null,
+            );
+            $managerMessage = GetBlockAmlError::managerMessage($code, $result['error'] ?? null);
+
+            CryptoLog::error('crypto.aml.http_failed', array_merge($logBase, [
+                'http_status' => $result['http_status'] ?? null,
+                'message' => $result['error'] ?? 'request_failed',
+                'error_code' => $code,
+            ]));
+
             return $this->finalizeAndNotify(
                 $locked->id,
                 $check->id,
@@ -94,14 +138,26 @@ class CryptoAmlCheckService
                 null,
                 null,
                 null,
-                null,
-                $result['error'] ?? 'request_failed',
+                is_array($result['data'] ?? null) ? $result['data'] : null,
+                $managerMessage,
                 billed: false,
+                errorCode: $code,
+                managerMessage: $managerMessage,
             );
         }
 
         $risk = $result['risk_score'];
         if ($risk === null) {
+            $code = $result['error_code'] ?? GetBlockAmlError::MISSING_SCORE;
+            $managerMessage = GetBlockAmlError::managerMessage($code, $result['error'] ?? null);
+
+            CryptoLog::warning('crypto.aml.unknown_score', array_merge($logBase, [
+                'http_status' => $result['http_status'] ?? null,
+                'message' => $result['error'] ?? 'missing_or_invalid_riskScore',
+                'has_report_id' => filled($result['report_id'] ?? null),
+                'error_code' => $code,
+            ]));
+
             return $this->finalizeAndNotify(
                 $locked->id,
                 $check->id,
@@ -110,13 +166,23 @@ class CryptoAmlCheckService
                 null,
                 $result['report_id'],
                 $result['data'],
-                $result['error'] ?? 'missing_or_invalid_riskScore',
+                $managerMessage,
                 billed: true,
+                errorCode: $code,
+                managerMessage: $managerMessage,
             );
         }
 
         $providerCategory = GetBlockRiskBand::fromScore($risk);
         $shopStatus = $this->shopDecisionFromScore($risk);
+
+        CryptoLog::info('crypto.aml.completed', array_merge($logBase, [
+            'status' => $shopStatus,
+            'risk_score' => $risk,
+            'provider_category' => $providerCategory,
+            'has_report_id' => filled($result['report_id']),
+            'billed' => true,
+        ]));
 
         return $this->finalizeAndNotify(
             $locked->id,
@@ -128,7 +194,46 @@ class CryptoAmlCheckService
             $result['data'],
             null,
             billed: true,
+            errorCode: null,
+            managerMessage: null,
         );
+    }
+
+    /**
+     * @return array{
+     *     ok: bool,
+     *     remaining_units: int|null,
+     *     granted_units: int|null,
+     *     reserved_units: int|null,
+     *     fetched_at: string|null,
+     *     error: string|null,
+     *     error_code: string|null,
+     *     stale: bool,
+     *     label: string
+     * }
+     */
+    public function usageSnapshot(bool $forceRefresh = false): array
+    {
+        $usage = $this->client->usageForDisplay($forceRefresh);
+
+        if ($usage['ok'] && $usage['remaining_units'] !== null) {
+            $label = 'Доступно проверок GetBlock: '.(string) $usage['remaining_units'];
+            if ($usage['granted_units'] !== null) {
+                $label .= ' из '.(string) $usage['granted_units'];
+            }
+            if ($usage['fetched_at']) {
+                $label .= ' (обновлено '.$usage['fetched_at'].')';
+            }
+        } elseif ($usage['stale']) {
+            $label = 'Остаток AML временно недоступен. Последнее успешное обновление: '
+                .($usage['fetched_at'] ?? '—');
+        } elseif (($usage['error_code'] ?? null) === GetBlockAmlError::MISSING_TOKEN) {
+            $label = 'Остаток AML недоступен: не задан GETBLOCK_AML_API_TOKEN.';
+        } else {
+            $label = 'Остаток AML недоступен: '.($usage['error'] ?? 'сервис не ответил');
+        }
+
+        return array_merge($usage, ['label' => $label]);
     }
 
     /**
@@ -208,9 +313,13 @@ class CryptoAmlCheckService
                 'aml_checked_at' => $now,
             ])->save();
 
-            Log::warning('crypto.aml.checking_abandoned_unknown', [
-                'incoming_id' => $locked->id,
+            CryptoLog::warning('crypto.aml.checking_abandoned_unknown', [
+                'stage' => 'aml',
+                'asset' => $locked->asset,
                 'txid' => $locked->txid,
+                'incoming_id' => $locked->id,
+                'payment_id' => $locked->order_payment_id,
+                'message' => 'abandoned_checking_possibly_billed',
             ]);
 
             $result = [
@@ -317,9 +426,13 @@ class CryptoAmlCheckService
                 // Crash after possible GetBlock bill: AML API has NO Idempotency-Key.
                 // Never auto-retry HTTP. Mark UNKNOWN (terminal billed) so next paid
                 // attempt requires explicit --force / Filament «Повторная AML».
-                Log::warning('crypto.aml.stale_checking_resolved_unknown', [
-                    'incoming_id' => $locked->id,
+                CryptoLog::warning('crypto.aml.stale_checking_resolved_unknown', [
+                    'stage' => 'aml',
+                    'asset' => $locked->asset,
                     'txid' => $locked->txid,
+                    'incoming_id' => $locked->id,
+                    'payment_id' => $locked->order_payment_id,
+                    'message' => 'stale_checking_unresolved_possibly_billed',
                 ]);
 
                 $orphan = CryptoAmlCheck::query()
@@ -400,8 +513,82 @@ class CryptoAmlCheckService
     }
 
     /**
+     * Skip paid tx-check when cached GET /usage already reports remaining_units = 0.
+     *
+     * @return array{error_code: string, manager_message: string, usage: array<string, mixed>}|null
+     */
+    private function preflightInsufficientBalance(): ?array
+    {
+        $cached = Cache::get(GetBlockAmlClient::USAGE_CACHE_KEY);
+        if (! is_array($cached) || ($cached['ok'] ?? false) !== true) {
+            return null;
+        }
+
+        if (($cached['remaining_units'] ?? null) !== 0) {
+            return null;
+        }
+
+        return [
+            'error_code' => GetBlockAmlError::INSUFFICIENT_BALANCE,
+            'manager_message' => GetBlockAmlError::INSUFFICIENT_BALANCE_MESSAGE,
+            'usage' => $cached,
+        ];
+    }
+
+    /**
+     * @param  array{error_code: string, manager_message: string, usage: array<string, mixed>}  $preflight
+     * @return array{status: string, risk_score: int|null, provider_category: string|null, check_id: int|null, billed: bool, skipped: bool, message: string|null, error_code: string|null, manager_message: string|null}
+     */
+    private function recordPreflightFailure(
+        CryptoIncomingTransaction $incoming,
+        bool $forceRetry,
+        array $preflight,
+    ): array {
+        $claim = $this->claimForCheck($incoming->id, $forceRetry);
+        if ($claim['skipped']) {
+            return array_merge($claim, [
+                'error_code' => null,
+                'manager_message' => null,
+            ]);
+        }
+
+        /** @var CryptoIncomingTransaction $locked */
+        $locked = $claim['incoming'];
+        /** @var CryptoAmlCheck $check */
+        $check = $claim['check'];
+
+        CryptoLog::warning('crypto.aml.preflight_blocked', [
+            'stage' => 'aml',
+            'asset' => $locked->asset,
+            'txid' => $locked->txid,
+            'incoming_id' => $locked->id,
+            'payment_id' => $locked->order_payment_id,
+            'check_id' => $check->id,
+            'error_code' => $preflight['error_code'],
+            'remaining_units' => $preflight['usage']['remaining_units'] ?? null,
+        ]);
+
+        return $this->finalizeAndNotify(
+            $locked->id,
+            $check->id,
+            CryptoAmlStatus::ERROR,
+            null,
+            null,
+            null,
+            [
+                'preflight' => 'usage',
+                'usage' => $preflight['usage']['data'] ?? $preflight['usage'],
+            ],
+            $preflight['manager_message'],
+            billed: false,
+            errorCode: $preflight['error_code'],
+            managerMessage: $preflight['manager_message'],
+        );
+    }
+
+    /**
      * @param  array<string, mixed>|null  $payload
-     * @return array{status: string, risk_score: int|null, provider_category: string|null, check_id: int|null, billed: bool, skipped: bool, message: string|null}
+     * @return array{status: string, risk_score: int|null, provider_category: string|null, check_id: int|null, billed: bool, skipped: bool, message: string|null, error_code: string|null, manager_message: string|null}
      */
     private function finalizeAndNotify(
         int $incomingId,
@@ -413,18 +600,33 @@ class CryptoAmlCheckService
         ?array $payload,
         ?string $errorMessage,
         bool $billed,
+        ?string $errorCode = null,
+        ?string $managerMessage = null,
     ): array {
-        $result = $this->finalize(
-            $incomingId,
-            $checkId,
-            $status,
-            $riskScore,
-            $providerCategory,
-            $reportId,
-            $payload,
-            $errorMessage,
-            $billed,
-        );
+        try {
+            $result = $this->finalize(
+                $incomingId,
+                $checkId,
+                $status,
+                $riskScore,
+                $providerCategory,
+                $reportId,
+                $payload,
+                $errorMessage,
+                $billed,
+                $errorCode,
+                $managerMessage,
+            );
+        } catch (Throwable $exception) {
+            CryptoLog::error('crypto.aml.persist_failed', [
+                'stage' => 'aml',
+                'incoming_id' => $incomingId,
+                'check_id' => $checkId,
+                'status' => $status,
+                'exception' => $exception,
+            ]);
+            throw $exception;
+        }
 
         if (! ($result['skipped'] ?? false)) {
             try {
@@ -447,7 +649,7 @@ class CryptoAmlCheckService
 
     /**
      * @param  array<string, mixed>|null  $payload
-     * @return array{status: string, risk_score: int|null, provider_category: string|null, check_id: int|null, billed: bool, skipped: bool, message: string|null}
+     * @return array{status: string, risk_score: int|null, provider_category: string|null, check_id: int|null, billed: bool, skipped: bool, message: string|null, error_code: string|null, manager_message: string|null}
      */
     private function finalize(
         int $incomingId,
@@ -459,6 +661,8 @@ class CryptoAmlCheckService
         ?array $payload,
         ?string $errorMessage,
         bool $billed,
+        ?string $errorCode = null,
+        ?string $managerMessage = null,
     ): array {
         return DB::transaction(function () use (
             $incomingId,
@@ -470,6 +674,8 @@ class CryptoAmlCheckService
             $payload,
             $errorMessage,
             $billed,
+            $errorCode,
+            $managerMessage,
         ) {
             $locked = CryptoIncomingTransaction::query()
                 ->whereKey($incomingId)
@@ -505,6 +711,8 @@ class CryptoAmlCheckService
                     'billed' => false,
                     'skipped' => true,
                     'message' => 'superseded_by_newer_terminal_result',
+                    'error_code' => null,
+                    'manager_message' => null,
                 ];
             }
 
@@ -535,6 +743,8 @@ class CryptoAmlCheckService
                 'billed' => $billed,
                 'skipped' => false,
                 'message' => $errorMessage,
+                'error_code' => $errorCode,
+                'manager_message' => $managerMessage,
             ];
         });
     }

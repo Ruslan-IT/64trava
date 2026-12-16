@@ -8,6 +8,7 @@ use App\Services\CryptoAmlCheckService;
 use App\Services\OrderExcelService;
 use App\Services\OrderPaymentActionService;
 use App\Support\CryptoAmlStatus;
+use App\Support\GetBlockAmlError;
 use App\Support\OrderPaymentStatus;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -122,11 +123,37 @@ class OrderDetails extends Page
             return;
         }
 
+        $body = CryptoAmlStatus::label($result['status']);
+        if (! empty($result['manager_message'])) {
+            $body .= "\n".$result['manager_message'];
+        } elseif (! empty($result['message']) && $result['status'] === CryptoAmlStatus::ERROR) {
+            $body .= "\n".$result['message'];
+        }
+
         $notification = Notification::make()
             ->title($result['billed'] ? 'AML выполнена (платный запрос)' : 'AML завершена без списания')
-            ->body(CryptoAmlStatus::label($result['status']));
+            ->body($body);
 
         if ($result['status'] === CryptoAmlStatus::CLEAN) {
+            $notification->success();
+        } elseif (($result['error_code'] ?? null) === GetBlockAmlError::INSUFFICIENT_BALANCE) {
+            $notification->danger();
+        } else {
+            $notification->warning();
+        }
+
+        $notification->send();
+    }
+
+    public function refreshGetBlockAmlUsage(CryptoAmlCheckService $aml): void
+    {
+        $snapshot = $aml->usageSnapshot(forceRefresh: true);
+
+        $notification = Notification::make()
+            ->title('Остаток AML GetBlock')
+            ->body($snapshot['label']);
+
+        if ($snapshot['ok']) {
             $notification->success();
         } else {
             $notification->warning();
