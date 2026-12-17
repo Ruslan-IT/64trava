@@ -14,6 +14,7 @@ use App\Services\ExchangeRateService;
 use App\Services\FlowPayClient;
 use App\Services\FlowPaySettingsService;
 use App\Services\ManualCryptoInvoiceService;
+use App\Services\OrderCreatedMailService;
 use App\Services\OrderExcelService;
 use App\Services\TelegramService;
 use App\Support\CheckoutSubmission;
@@ -170,6 +171,7 @@ class CheckoutController extends Controller
         FlowPaySettingsService $flowPaySettings,
         ExchangeRateService $exchangeRateService,
         ManualCryptoInvoiceService $manualCryptoInvoiceService,
+        OrderCreatedMailService $orderCreatedMailService,
     ) {
         /*
         |--------------------------------------------------------------------------
@@ -714,6 +716,32 @@ class CheckoutController extends Controller
             ]);
 
 
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Email-уведомления о создании заказа (покупатель + менеджер)
+        |--------------------------------------------------------------------------
+        */
+
+        try {
+            $orderPayment = OrderPayment::query()
+                ->where('order_number', $orderNumber)
+                ->first();
+
+            $orderCreatedMailService->sendForCreatedOrder(
+                orderData: $orderData,
+                payment: $orderPayment,
+                paymentAccessToken: is_string($paymentAccessToken) ? $paymentAccessToken : null,
+                flowPayHostedUrl: is_string($flowPayHostedUrl) ? $flowPayHostedUrl : null,
+                manualCryptoRedirect: $manualCryptoRedirect,
+                paymentMethod: $paymentMethod,
+            );
+        } catch (\Throwable $e) {
+            Log::error('Order created mail service exception', [
+                'order' => $orderNumber,
+                'message' => $e->getMessage(),
+            ]);
         }
 
         /*

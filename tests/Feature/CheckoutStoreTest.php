@@ -12,6 +12,7 @@ use App\Services\TelegramService;
 use App\Support\CheckoutCityScope;
 use Database\Seeders\CheckoutSettingsSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Mail;
 use Mockery;
 use Tests\TestCase;
 
@@ -35,6 +36,18 @@ class CheckoutStoreTest extends TestCase
         $app['config']->set('database.default', 'mysql');
 
         return $app;
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Mail::fake();
+
+        $this->artisan('migrate', [
+            '--path' => 'database/migrations/2026_12_17_150000_create_order_notification_tables.php',
+            '--force' => true,
+        ]);
     }
 
     public function test_store_rejects_missing_email(): void
