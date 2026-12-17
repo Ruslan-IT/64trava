@@ -16,9 +16,6 @@
                         <div style="font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: #2f6b3a; font-weight: bold;">
                             64trava
                         </div>
-                        <h1 style="margin: 14px 0 0; font-size: 22px; line-height: 1.3; color: #222222;">
-                            Заказ успешно оформлен
-                        </h1>
                     </td>
                 </tr>
 
