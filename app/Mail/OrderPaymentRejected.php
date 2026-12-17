@@ -32,7 +32,7 @@ class OrderPaymentRejected extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Оплата заказа не подтверждена',
+            subject: 'Оплата заказа не подтверждена — '.config('app.name'),
         );
     }
 

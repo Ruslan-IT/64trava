@@ -112,8 +112,7 @@ return [
 
     'from' => [
         'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),
-        // Keep brand latin "64trava"; do not inherit APP_NAME ("64 трава" on production).
-        'name' => env('MAIL_FROM_NAME', '64trava'),
+        'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
 ];

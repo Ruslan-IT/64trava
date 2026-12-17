@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', $seoTitle ?? 'Все семена | Dutch Seeds')
+@section('title', $seoTitle ?? ('Все семена | '.config('app.name')))
 
 @section('seo')
 
@@ -23,12 +23,12 @@
         /*$schema = [
             '@context' => 'https://schema.org',
             '@type' => 'CollectionPage',
-            'name' => 'Новости | Dutch Seeds',
-            'description' => 'Новости, новинки и полезная информация от Dutch Seeds.',
+            'name' => 'Новости | '.config('app.name'),
+            'description' => 'Новости, новинки и полезная информация от '.config('app.name').'.',
             'url' => url('/news'),
             'publisher' => [
                 '@type' => 'Organization',
-                'name' => 'Dutch Seeds',
+                'name' => config('app.name'),
             ],
             'mainEntity' => [
                 '@type' => 'ItemList',

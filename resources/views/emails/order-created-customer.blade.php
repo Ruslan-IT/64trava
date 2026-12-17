@@ -14,7 +14,7 @@
                 <tr>
                     <td style="padding: 28px 24px 12px; text-align: center;">
                         <div style="font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: #2f6b3a; font-weight: bold;">
-                            64trava
+                            {{ config('app.name') }}
                         </div>
                     </td>
                 </tr>
@@ -70,7 +70,7 @@
 
                 <tr>
                     <td style="padding: 18px 24px; background-color: #f7f9fb; text-align: center; font-size: 12px; line-height: 1.5; color: #888888;">
-                        Это автоматическое уведомление магазина 64trava.
+                        Это автоматическое уведомление магазина {{ config('app.name') }}.
                     </td>
                 </tr>
             </table>

@@ -200,9 +200,10 @@ class CatalogFilter extends Component
         $slug = is_string($slug) ? trim($slug) : null;
         $slug = $slug === '' ? null : $slug;
 
-        $seoTitle = 'Все семена | Dutch Seeds';
-        $seoDescription = 'Каталог Dutch Seeds.';
-        $seoKeywords = 'Каталог, новинки, информация, Dutch Seeds';
+        $siteName = (string) config('app.name');
+        $seoTitle = 'Все семена | '.$siteName;
+        $seoDescription = 'Каталог '.$siteName.'.';
+        $seoKeywords = 'Каталог, новинки, информация, '.$siteName;
         $url = route('catalog.index');
 
         if ($slug === null) {
@@ -216,7 +217,7 @@ class CatalogFilter extends Component
             $this->currentCategory = $category;
             $this->catalogInfo = $category;
             $url = route('catalog.category', $category->slug);
-            $seoTitle = ($category->seo_title ?: $category->name).' | Dutch Seeds';
+            $seoTitle = ($category->seo_title ?: $category->name).' | '.$siteName;
             $seoDescription = $category->seo_description ?: $seoDescription;
             $seoKeywords = $category->seo_keywords ?: $seoKeywords;
         }

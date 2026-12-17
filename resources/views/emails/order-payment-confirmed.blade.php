@@ -59,7 +59,7 @@
 
                 <tr>
                     <td style="padding: 22px 30px; background-color: #f7f9fb; text-align: center; font-size: 13px; line-height: 1.5; color: #888888;">
-                        Это автоматическое уведомление. Пожалуйста, не отвечайте на это письмо.
+                        Это автоматическое уведомление магазина {{ config('app.name') }}. Пожалуйста, не отвечайте на это письмо.
                     </td>
                 </tr>
 

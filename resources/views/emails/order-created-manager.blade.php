@@ -14,7 +14,7 @@
                 <tr>
                     <td style="padding: 28px 24px 12px;">
                         <div style="font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: #2f6b3a; font-weight: bold;">
-                            64trava · менеджер
+                            {{ config('app.name') }} · менеджер
                         </div>
                         <h1 style="margin: 12px 0 0; font-size: 22px; line-height: 1.3; color: #222222;">
                             Новый заказ № {{ $payload['order_number'] ?? '' }}

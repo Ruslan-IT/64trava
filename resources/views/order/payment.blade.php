@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Оплата заказа '.$payment->order_number.' | Dutch Seeds')
+@section('title', 'Оплата заказа '.$payment->order_number.' | '.config('app.name'))
 
 @section('content')
 

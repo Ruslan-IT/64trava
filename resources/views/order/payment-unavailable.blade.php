@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Оплата временно недоступна | Dutch Seeds')
+@section('title', 'Оплата временно недоступна | '.config('app.name'))
 
 @section('content')
     <div class="container">

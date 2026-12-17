@@ -361,6 +361,7 @@ class OrderCreatedMailTest extends TestCase
     public function test_payment_confirmation_mail_still_works(): void
     {
         $this->seed(CheckoutSettingsSeeder::class);
+        config(['app.name' => 'TestBrand']);
         Mail::fake();
 
         $excel = Mockery::mock(OrderExcelService::class);
@@ -391,7 +392,40 @@ class OrderCreatedMailTest extends TestCase
         $admin = User::factory()->create();
         app(OrderPaymentActionService::class)->confirm($payment, $admin);
 
-        Mail::assertSent(OrderPaymentConfirmed::class);
+        Mail::assertSent(OrderPaymentConfirmed::class, function (OrderPaymentConfirmed $mail) {
+            return str_contains((string) $mail->envelope()->subject, 'TestBrand');
+        });
+    }
+
+    public function test_site_name_comes_from_app_name_config(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        OrderNotificationSetting::current()->update(['manager_email' => 'manager@example.com']);
+        config([
+            'app.name' => 'TestBrand',
+            'mail.from.name' => 'TestBrand',
+        ]);
+        $this->putVariantInCart();
+        $this->mockCheckoutSideEffects();
+        Mail::fake();
+
+        $this->post(route('checkout.store'), $this->cashPayload());
+
+        Mail::assertSent(OrderCreatedCustomerMail::class, function (OrderCreatedCustomerMail $mail) {
+            $html = $mail->render();
+
+            return str_contains((string) $mail->envelope()->subject, 'TestBrand')
+                && str_contains($html, 'TestBrand')
+                && ! str_contains($html, '64trava')
+                && ! str_contains($html, 'Dutch Seeds');
+        });
+
+        Mail::assertSent(OrderCreatedManagerMail::class, function (OrderCreatedManagerMail $mail) {
+            return str_contains((string) $mail->envelope()->subject, 'TestBrand')
+                && str_contains($mail->render(), 'TestBrand');
+        });
+
+        $this->assertSame('TestBrand', config('mail.from.name'));
     }
 
     /**

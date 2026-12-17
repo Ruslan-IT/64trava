@@ -45,7 +45,7 @@ class CategorySeoTest extends TestCase
 
         $this->get(route('catalog.category', $category->slug))
             ->assertOk()
-            ->assertSee('<title>Custom Category Title | Dutch Seeds</title>', false)
+            ->assertSee('<title>Custom Category Title | '.config('app.name').'</title>', false)
             ->assertSee('<meta name="description" content="Custom category description">', false)
             ->assertSee('<meta name="keywords" content="custom, category, keywords">', false)
             ->assertSee('<link rel="canonical" href="'.route('catalog.category', $category->slug).'">', false);
@@ -60,9 +60,9 @@ class CategorySeoTest extends TestCase
 
         $this->get(route('catalog.category', $category->slug))
             ->assertOk()
-            ->assertSee('<title>Fallback Category | Dutch Seeds</title>', false)
-            ->assertSee('<meta name="description" content="Каталог Dutch Seeds.">', false)
-            ->assertSee('<meta name="keywords" content="Каталог, новинки, информация, Dutch Seeds">', false);
+            ->assertSee('<title>Fallback Category | '.config('app.name').'</title>', false)
+            ->assertSee('<meta name="description" content="Каталог '.config('app.name').'.">', false)
+            ->assertSee('<meta name="keywords" content="Каталог, новинки, информация, '.config('app.name').'">', false);
     }
 
     public function test_category_filament_form_exposes_seo_fields(): void

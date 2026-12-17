@@ -1,11 +1,11 @@
 @extends('layouts.app')
 
-@section('title', 'Новости | Dutch Seeds')
+@section('title', 'Новости | '.config('app.name'))
 
 @section('seo')
 
-    <meta name="description" content="Новости, новинки и полезная информация от Dutch Seeds.">
-    <meta name="keywords" content="новости, новинки, информация, Dutch Seeds">
+    <meta name="description" content="Новости, новинки и полезная информация от {{ config('app.name') }}.">
+    <meta name="keywords" content="новости, новинки, информация, {{ config('app.name') }}">
     <link rel="canonical" href="{{ url('/news') }}">
 
 @endsection
@@ -13,15 +13,16 @@
 @push('schema')
 
     @php
+        $siteName = config('app.name');
         $schema = [
             '@context' => 'https://schema.org',
             '@type' => 'CollectionPage',
-            'name' => 'Новости | Dutch Seeds',
-            'description' => 'Новости, новинки и полезная информация от Dutch Seeds.',
+            'name' => 'Новости | '.$siteName,
+            'description' => 'Новости, новинки и полезная информация от '.$siteName.'.',
             'url' => url('/news'),
             'publisher' => [
                 '@type' => 'Organization',
-                'name' => 'Dutch Seeds',
+                'name' => $siteName,
             ],
             'mainEntity' => [
                 '@type' => 'ItemList',

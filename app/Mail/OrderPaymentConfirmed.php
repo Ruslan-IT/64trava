@@ -34,7 +34,7 @@ class OrderPaymentConfirmed extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Оплата заказа подтверждена',
+            subject: 'Оплата заказа подтверждена — '.config('app.name'),
         );
     }
 

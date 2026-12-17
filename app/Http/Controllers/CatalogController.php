@@ -256,13 +256,14 @@ class CatalogController
         $tag = $data['tag'] ?? null;
 
         $data['brandSubcategory'] = $brandSubcategory;
-        $data['seoTitle'] = 'Все семена | Dutch Seeds';
-        $data['seoDescription'] = 'Каталог Dutch Seeds.';
-        $data['seoKeywords'] = 'Каталог, новинки, информация, Dutch Seeds';
+        $siteName = (string) config('app.name');
+        $data['seoTitle'] = 'Все семена | '.$siteName;
+        $data['seoDescription'] = 'Каталог '.$siteName.'.';
+        $data['seoKeywords'] = 'Каталог, новинки, информация, '.$siteName;
         $data['canonicalUrl'] = url('/news');
 
         if ($brandSubcategory) {
-            $data['seoTitle'] = ($brandSubcategory->seo_title ?: $brandSubcategory->heading()).' | Dutch Seeds';
+            $data['seoTitle'] = ($brandSubcategory->seo_title ?: $brandSubcategory->heading()).' | '.$siteName;
             $data['seoDescription'] = $brandSubcategory->seo_description;
             $data['seoKeywords'] = $brandSubcategory->seo_keywords;
             $data['canonicalUrl'] = route('catalog.brand.subcategory', [
@@ -270,17 +271,17 @@ class CatalogController
                 'subcategory' => $brandSubcategory->slug,
             ]);
         } elseif ($currentCategory) {
-            $data['seoTitle'] = ($currentCategory->seo_title ?: $currentCategory->name).' | Dutch Seeds';
+            $data['seoTitle'] = ($currentCategory->seo_title ?: $currentCategory->name).' | '.$siteName;
             $data['seoDescription'] = $currentCategory->seo_description ?: $data['seoDescription'];
             $data['seoKeywords'] = $currentCategory->seo_keywords ?: $data['seoKeywords'];
             $data['canonicalUrl'] = route('catalog.category', $currentCategory->slug);
         } elseif ($brand) {
-            $data['seoTitle'] = ($brand->seo_title ?: $brand->name).' | Dutch Seeds';
+            $data['seoTitle'] = ($brand->seo_title ?: $brand->name).' | '.$siteName;
             $data['seoDescription'] = $brand->seo_description ?: $data['seoDescription'];
             $data['seoKeywords'] = $brand->seo_keywords ?: $data['seoKeywords'];
             $data['canonicalUrl'] = route('catalog.brand', $brand);
         } elseif (! $tag) {
-            $data['seoTitle'] = 'Все семена | Dutch Seeds';
+            $data['seoTitle'] = 'Все семена | '.$siteName;
             $data['canonicalUrl'] = route('catalog.index');
         }
 

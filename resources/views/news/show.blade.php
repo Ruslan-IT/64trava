@@ -23,11 +23,11 @@
             'dateModified' => $news->updated_at?->toIso8601String(),
             'author' => [
                 '@type' => 'Organization',
-                'name' => 'Dutch Seeds',
+                'name' => config('app.name'),
             ],
             'publisher' => [
                 '@type' => 'Organization',
-                'name' => 'Dutch Seeds',
+                'name' => config('app.name'),
             ],
             'mainEntityOfPage' => [
                 '@type' => 'WebPage',

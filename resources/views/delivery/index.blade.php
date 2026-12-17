@@ -1,11 +1,11 @@
 @extends('layouts.app')
 
-@section('title', 'Сидбанки | Dutch Seeds')
+@section('title', 'Сидбанки | '.config('app.name'))
 
 @section('seo')
 
     <meta name="description" content="Сидбанки">
-    <meta name="keywords" content="Сидбанки, новинки, информация, Dutch Seeds">
+    <meta name="keywords" content="Сидбанки, новинки, информация, {{ config('app.name') }}">
     {{--<link rel="canonical" href="{{ url('/news') }}">
 --}}
 @endsection
