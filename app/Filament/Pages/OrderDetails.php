@@ -54,6 +54,7 @@ class OrderDetails extends Page
         return OrderPayment::query()
             ->with([
                 'cryptoIncomingTransactions.latestAmlCheck',
+                'cryptoIncomingTransactions.amlChecks',
             ])
             ->find($this->orderPaymentId);
     }

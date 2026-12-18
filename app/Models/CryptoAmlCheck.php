@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\GetBlockAmlReport;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -46,15 +47,14 @@ class CryptoAmlCheck extends Model
 
     public function rawRiskScore(): int|float|string|null
     {
-        $payload = $this->response_payload;
-        if (! is_array($payload)) {
-            return $this->risk_score;
+        $payload = is_array($this->response_payload) ? $this->response_payload : null;
+        $raw = GetBlockAmlReport::field($payload, 'riskscore_raw');
+        if ($raw === null || $raw === '') {
+            $raw = data_get(GetBlockAmlReport::check($payload), 'report.riskscore');
         }
-
-        $raw = $payload['riskscore_raw']
-            ?? data_get($payload, 'report.riskscore')
-            ?? $payload['riskscore']
-            ?? null;
+        if ($raw === null || $raw === '') {
+            $raw = GetBlockAmlReport::field($payload, 'riskscore');
+        }
 
         if ($raw === null || $raw === '') {
             return $this->risk_score;
@@ -65,15 +65,11 @@ class CryptoAmlCheck extends Model
 
     public function pdfLink(): ?string
     {
-        $link = data_get($this->response_payload, 'pdfLink');
-
-        return is_string($link) && $link !== '' ? $link : null;
+        return GetBlockAmlReport::link(is_array($this->response_payload) ? $this->response_payload : null, 'pdfLink');
     }
 
     public function shareLink(): ?string
     {
-        $link = data_get($this->response_payload, 'shareLink');
-
-        return is_string($link) && $link !== '' ? $link : null;
+        return GetBlockAmlReport::link(is_array($this->response_payload) ? $this->response_payload : null, 'shareLink');
     }
 }

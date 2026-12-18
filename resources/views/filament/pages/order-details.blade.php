@@ -296,6 +296,87 @@
             font-size: 14px;
         }
 
+        .aml-report-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px 16px;
+        }
+
+        .aml-report-item {
+            min-width: 0;
+        }
+
+        .aml-report-label {
+            display: block;
+            color: #6b7280;
+            font-size: 12px;
+        }
+
+        .aml-report-value {
+            display: block;
+            margin-top: 2px;
+            color: #111827;
+            font-size: 14px;
+            font-weight: 600;
+            word-break: break-word;
+        }
+
+        .aml-signal {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 12px;
+            align-items: start;
+            padding: 10px 0;
+            border-bottom: 1px solid #f3f4f6;
+        }
+
+        .aml-signal-key {
+            color: #111827;
+            font-size: 14px;
+            font-weight: 650;
+        }
+
+        .aml-signal-hint {
+            margin-top: 2px;
+            color: #6b7280;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+
+        .aml-signal-value {
+            font-variant-numeric: tabular-nums;
+            font-weight: 650;
+            text-align: right;
+        }
+
+        .aml-signal-value.is-zero { color: #047857; }
+        .aml-signal-value.is-risk { color: #b45309; }
+        .aml-signal-value.is-caution { color: #a16207; }
+        .aml-signal-value.is-info { color: #1f2937; }
+        .aml-signal-value.is-missing { color: #6b7280; font-weight: 500; }
+
+        .aml-json {
+            margin-top: 8px;
+            max-height: 360px;
+            overflow: auto;
+            padding: 12px;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            background: #f9fafb;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 12px;
+            line-height: 1.45;
+            white-space: pre;
+        }
+
+        .dark .aml-report-value,
+        .dark .aml-signal-key { color: #f9fafb; }
+        .dark .aml-json { background: #111827; border-color: #374151; color: #e5e7eb; }
+
+        @media (max-width: 720px) {
+            .aml-report-grid { grid-template-columns: 1fr; }
+        }
+
         /* Products */
 
         .products-table-wrapper {
@@ -1675,6 +1756,10 @@
                             @endif
                         </div>
                     </div>
+
+                    @if($isManualCrypto && $cryptoIncoming)
+                        @include('filament.pages.partials.aml-getblock-report', ['incoming' => $cryptoIncoming])
+                    @endif
                 @endif
 
 

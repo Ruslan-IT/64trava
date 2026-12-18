@@ -617,7 +617,10 @@ class CryptoAmlCheckService
         array $logBase,
     ): array {
         $riskRaw = $result['riskscore'];
-        $payload = is_array($result['check']) ? $result['check'] : $result['raw'];
+        // Keep the original provider JSON. Display fields are read from it later.
+        $payload = is_array($result['raw'] ?? null)
+            ? $result['raw']
+            : (is_array($result['check'] ?? null) ? $result['check'] : null);
 
         if ($riskRaw === null || $riskRaw === '') {
             $code = GetBlockAmlError::MISSING_SCORE;
@@ -657,7 +660,7 @@ class CryptoAmlCheckService
             $storedScore,
             null,
             $checkHash,
-            is_array($payload) ? array_merge($payload, ['riskscore_raw' => $riskRaw]) : ['riskscore_raw' => $riskRaw],
+            is_array($payload) ? $payload : null,
             null,
             billed: $billed,
             errorCode: null,
@@ -1198,10 +1201,8 @@ class CryptoAmlCheckService
                 return;
             }
 
+            // Do not rewrite the provider JSON while the report is still pending.
             $payload = is_array($raw) ? $raw : ['provider_status' => $providerStatus];
-            if (is_array($raw) && $providerStatus) {
-                $payload['provider_status'] = $providerStatus;
-            }
 
             $check->forceFill([
                 'report_id' => $hash,
