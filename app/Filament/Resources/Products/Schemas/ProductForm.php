@@ -152,12 +152,13 @@ class ProductForm
                                     ->schema([
 
                                         TextInput::make('package_size')
-                                            ->label('Фасовка')
+                                            ->label('Количество семян в одной упаковке')
                                             ->numeric()
                                             ->integer()
                                             ->minValue(1)
                                             ->required()
-                                            ->suffix('шт.'),
+                                            ->suffix('шт.')
+                                            ->helperText('Число семян в этой фасовке. Не берётся из названия товара.'),
 
                                         TextInput::make('sku')
                                             ->label('Артикул')
@@ -184,8 +185,24 @@ class ProductForm
                                             ->default(0)
                                             ->required(),
 
+                                        TextInput::make('unit_packaging_weight_g')
+                                            ->label('Вес индивидуальной упаковки, г')
+                                            ->numeric()
+                                            ->minValue(0)
+                                            ->step('0.0001')
+                                            ->nullable()
+                                            ->helperText('Перекрывает значение товара для этой фасовки.'),
+
+                                        TextInput::make('weight_g')
+                                            ->label('Собственный вес единицы, г')
+                                            ->numeric()
+                                            ->minValue(0)
+                                            ->step('0.0001')
+                                            ->nullable()
+                                            ->helperText('Если задан — используется вместо расчёта по семенам.'),
+
                                     ])
-                                    ->columns(5)
+                                    ->columns(4)
                                     ->addActionLabel('Добавить фасовку')
                                     ->reorderable()
                                     ->collapsible()
@@ -200,6 +217,27 @@ class ProductForm
 
                             ])
                             ->columnSpanFull()
+                            ->collapsible(),
+
+                        Section::make('Вес и упаковка')
+                            ->schema([
+                                TextInput::make('unit_packaging_weight_g')
+                                    ->label('Вес индивидуальной упаковки, г')
+                                    ->numeric()
+                                    ->minValue(0)
+                                    ->step('0.0001')
+                                    ->nullable()
+                                    ->helperText('Блистер, пакетик, этикетка и материалы упаковки одной товарной единицы.'),
+
+                                TextInput::make('weight_g')
+                                    ->label('Собственный вес единицы, г')
+                                    ->numeric()
+                                    ->minValue(0)
+                                    ->step('0.0001')
+                                    ->nullable()
+                                    ->helperText('Для товаров без расчёта по семенам. Если задан — имеет приоритет над формулой семян.'),
+                            ])
+                            ->columns(2)
                             ->collapsible(),
 
 

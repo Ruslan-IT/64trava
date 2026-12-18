@@ -42,6 +42,8 @@ class Product extends Model
         'is_promo',
         'is_on_sale',
         'stock',
+        'unit_packaging_weight_g',
+        'weight_g',
 
         'taste_aroma',
         'country',
@@ -78,6 +80,8 @@ class Product extends Model
 
         'price' => 'decimal:2',
         'old_price' => 'decimal:2',
+        'unit_packaging_weight_g' => 'decimal:4',
+        'weight_g' => 'decimal:4',
         'rating' => 'float',
 
         'sativa_percent' => 'float',

@@ -21,6 +21,7 @@ use App\Support\CheckoutCityScope;
 use App\Support\OrderPaymentStatus;
 use Database\Seeders\CheckoutSettingsSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Mockery;
 use Tests\TestCase;
@@ -54,6 +55,22 @@ class OrderCreatedMailTest extends TestCase
         $this->artisan('migrate', [
             '--path' => 'database/migrations/2026_12_17_150000_create_order_notification_tables.php',
             '--force' => true,
+        ]);
+        $this->artisan('migrate', [
+            '--path' => 'database/migrations/2026_12_17_170000_create_package_weight_settings_and_product_weight_columns.php',
+            '--force' => true,
+        ]);
+        $this->artisan('migrate', [
+            '--path' => 'database/migrations/2026_12_17_200000_add_pochta_tariff_settings.php',
+            '--force' => true,
+        ]);
+
+        \App\Models\PackageWeightSetting::current()->update([
+            'origin_postal_code' => '101000',
+            'domestic_object_code' => '4030',
+            'international_object_code' => '4031',
+            'average_seed_weight_g' => '0.02',
+            'postal_packaging_weight_g' => '10',
         ]);
     }
 
@@ -172,6 +189,10 @@ class OrderCreatedMailTest extends TestCase
             'details' => 'Переведите точную сумму заказа.',
         ]);
 
+        Http::fake([
+            'tariff.pochta.ru/*' => Http::response(['paynds' => 39000], 200),
+        ]);
+
         $response = $this->post(route('checkout.store'), [
             'name' => 'Иван',
             'city_scope' => CheckoutCityScope::OTHER,
@@ -194,7 +215,9 @@ class OrderCreatedMailTest extends TestCase
             return ($payment['payment_method_slug'] ?? '') === 'card-sbp'
                 && in_array('Телефон СБП', $labels, true)
                 && filled($payment['action_url'] ?? null)
-                && str_contains((string) $payment['action_url'], '/payment');
+                && str_contains((string) $payment['action_url'], '/payment')
+                && (float) ($mail->payload['delivery'] ?? 0) === 390.0
+                && (float) ($mail->payload['total'] ?? 0) === 1890.0;
         });
     }
 
@@ -452,6 +475,7 @@ class OrderCreatedMailTest extends TestCase
             'name' => 'Mail Strain '.uniqid(),
             'price' => 1500,
             'seed_type' => 'F',
+            'unit_packaging_weight_g' => '2',
         ]);
         $variant = ProductVariant::query()->create([
             'product_id' => $product->id,

@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\CheckoutDeliveryMethod;
 use App\Models\CheckoutPaymentMethod;
 use App\Models\OrderPayment;
+use App\Models\PackageWeightSetting;
 use App\Support\CheckoutCityScope;
 use App\Support\CheckoutFieldKey;
 use Illuminate\Database\Seeder;
@@ -193,6 +194,11 @@ class CheckoutSettingsSeeder extends Seeder
             ],
             paymentIds: [$card->id, $cryptoBtc->id, $cryptoUsdt->id, $crypto->id, $cryptoFlowPay->id],
         );
+
+        // Defaults only on first create — never overwrite admin-edited values.
+        if (\Illuminate\Support\Facades\Schema::hasTable('package_weight_settings')) {
+            PackageWeightSetting::current();
+        }
 
         // Suppress unused variable warnings in analyzers
         unset($moscow, $spb, $tkAddress, $tkPickup, $post, $cryptoFlowPay, $cryptoBtc, $cryptoUsdt);

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Brand;
 use App\Models\OrderPayment;
+use App\Models\PackageWeightSetting;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\CartService;
@@ -12,6 +13,7 @@ use App\Services\TelegramService;
 use App\Support\CheckoutCityScope;
 use Database\Seeders\CheckoutSettingsSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Mockery;
 use Tests\TestCase;
@@ -46,6 +48,14 @@ class CheckoutStoreTest extends TestCase
 
         $this->artisan('migrate', [
             '--path' => 'database/migrations/2026_12_17_150000_create_order_notification_tables.php',
+            '--force' => true,
+        ]);
+        $this->artisan('migrate', [
+            '--path' => 'database/migrations/2026_12_17_170000_create_package_weight_settings_and_product_weight_columns.php',
+            '--force' => true,
+        ]);
+        $this->artisan('migrate', [
+            '--path' => 'database/migrations/2026_12_17_200000_add_pochta_tariff_settings.php',
             '--force' => true,
         ]);
     }
@@ -191,6 +201,14 @@ class CheckoutStoreTest extends TestCase
     public function test_store_accepts_russian_post_order(): void
     {
         $this->seed(CheckoutSettingsSeeder::class);
+        PackageWeightSetting::current()->update([
+            'origin_postal_code' => '101000',
+            'domestic_object_code' => '4030',
+            'international_object_code' => '4031',
+        ]);
+        Http::fake([
+            'tariff.pochta.ru/*' => Http::response(['paynds' => 39000], 200),
+        ]);
         $this->putVariantInCart();
         $this->mockCheckoutSideEffects();
 
@@ -200,6 +218,7 @@ class CheckoutStoreTest extends TestCase
             'custom_city' => 'Казань',
             'delivery' => 'russian-post',
             'payment_method' => 'card-sbp',
+            'delivery_price' => 1,
             'fields' => [
                 'email' => 'ivan@example.com',
                 'city' => 'Казань',
@@ -216,8 +235,39 @@ class CheckoutStoreTest extends TestCase
             '/order/'.$payment->order_number.'/payment',
             (string) $response->headers->get('Location')
         );
-        $this->assertSame(1500.0, (float) $payment->amount);
+        // Goods 1500 + Pochta 390 (from paynds), browser delivery_price ignored.
+        $this->assertSame(1890.0, (float) $payment->amount);
         $this->assertSame('card-sbp', $payment->payment_method);
+        Http::assertSentCount(1);
+    }
+
+    public function test_store_rejects_russian_post_when_tariff_fails(): void
+    {
+        $this->seed(CheckoutSettingsSeeder::class);
+        PackageWeightSetting::current()->update(['origin_postal_code' => '101000']);
+        Http::fake([
+            'tariff.pochta.ru/*' => Http::response(['errors' => [['msg' => 'Нет тарифа']]], 200),
+        ]);
+        $this->putVariantInCart();
+
+        $response = $this->from(route('checkout.index'))->post(route('checkout.store'), [
+            'name' => 'Иван',
+            'city_scope' => CheckoutCityScope::OTHER,
+            'custom_city' => 'Казань',
+            'delivery' => 'russian-post',
+            'payment_method' => 'card-sbp',
+            'fields' => [
+                'email' => 'ivan@example.com',
+                'city' => 'Казань',
+                'postal_code' => '420000',
+                'recipient_name' => 'Иван Иванов',
+                'recipient_phone' => '+79990001122',
+            ],
+        ]);
+
+        $response->assertRedirect(route('checkout.index'));
+        $response->assertSessionHasErrors('delivery');
+        $this->assertSame(0, OrderPayment::query()->count());
     }
 
     private function putVariantInCart(): void
@@ -228,6 +278,7 @@ class CheckoutStoreTest extends TestCase
             'name' => 'Checkout Strain '.uniqid(),
             'price' => 1500,
             'seed_type' => 'F',
+            'unit_packaging_weight_g' => '2',
         ]);
         $variant = ProductVariant::query()->create([
             'product_id' => $product->id,

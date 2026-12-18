@@ -14,6 +14,7 @@ use App\Services\TelegramService;
 use Database\Seeders\CheckoutSettingsSeeder;
 use Database\Seeders\GeoDictionarySeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Http;
 use Mockery;
 use Tests\TestCase;
 
@@ -37,6 +38,26 @@ class CheckoutGeoStoreTest extends TestCase
         $app['config']->set('database.default', 'mysql');
 
         return $app;
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->artisan('migrate', [
+            '--path' => 'database/migrations/2026_12_17_170000_create_package_weight_settings_and_product_weight_columns.php',
+            '--force' => true,
+        ]);
+        $this->artisan('migrate', [
+            '--path' => 'database/migrations/2026_12_17_200000_add_pochta_tariff_settings.php',
+            '--force' => true,
+        ]);
+
+        \App\Models\PackageWeightSetting::current()->update([
+            'origin_postal_code' => '101000',
+            'domestic_object_code' => '4030',
+            'international_object_code' => '4031',
+        ]);
     }
 
     public function test_store_saves_russian_city_from_directory(): void
@@ -78,6 +99,9 @@ class CheckoutGeoStoreTest extends TestCase
     {
         $this->seed(CheckoutSettingsSeeder::class);
         $this->seed(GeoDictionarySeeder::class);
+        Http::fake([
+            'tariff.pochta.ru/*' => Http::response(['paynds' => 39000], 200),
+        ]);
         $this->putVariantInCart();
         $this->mockCheckoutSideEffects();
 
@@ -163,6 +187,7 @@ class CheckoutGeoStoreTest extends TestCase
             'name' => 'Geo Strain '.uniqid(),
             'price' => 1500,
             'seed_type' => 'F',
+            'unit_packaging_weight_g' => '2',
         ]);
         $variant = ProductVariant::query()->create([
             'product_id' => $product->id,

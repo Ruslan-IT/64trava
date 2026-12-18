@@ -9,9 +9,12 @@ use App\Models\City;
 use App\Models\Country;
 use App\Models\OrderPayment;
 use App\Models\Region;
+use App\Services\CartService;
 use App\Services\CryptoWalletSettingsService;
 use App\Services\FlowPaySettingsService;
 use App\Services\ManualCryptoInvoiceService;
+use App\Services\PackageWeightCalculator;
+use App\Services\PochtaTariffService;
 use App\Support\CheckoutCityScope;
 use App\Support\CheckoutFieldKey;
 use App\Support\CheckoutGeo;
@@ -41,6 +44,14 @@ class CheckoutOptions extends Component
 
     /** @var array<string, mixed> */
     public array $fieldValues = [];
+
+    public string $pochtaStatus = 'idle';
+
+    public string $pochtaMessage = '';
+
+    public ?float $pochtaAmountRub = null;
+
+    public int $pochtaRequestId = 0;
 
     public function mount(): void
     {
@@ -102,6 +113,7 @@ class CheckoutOptions extends Component
         $this->syncDeliverySelection();
         $this->syncPaymentSelection();
         $this->pruneFieldValues();
+        $this->refreshPochtaTariff();
     }
 
     public function updatedSelectedCountryId(): void
@@ -219,6 +231,14 @@ class CheckoutOptions extends Component
     {
         $this->syncPaymentSelection();
         $this->pruneFieldValues();
+        $this->refreshPochtaTariff();
+    }
+
+    public function updatedFieldValues($value, ?string $key = null): void
+    {
+        if ($key === CheckoutFieldKey::POSTAL_CODE || $key === null) {
+            $this->refreshPochtaTariff();
+        }
     }
 
     public function usesRegionDirectory(): bool
@@ -510,6 +530,67 @@ class CheckoutOptions extends Component
         $this->syncPaymentSelection();
         $this->pruneFieldValues();
         $this->dispatch('checkout-city-changed', city: $this->selectedCityScope);
+        $this->refreshPochtaTariff();
+    }
+
+    public function refreshPochtaTariff(): void
+    {
+        $requestId = ++$this->pochtaRequestId;
+
+        if ($this->selectedDeliverySlug !== PochtaTariffService::DELIVERY_SLUG) {
+            $this->clearPochtaTariff();
+
+            return;
+        }
+
+        $this->pochtaStatus = 'loading';
+        $this->pochtaMessage = 'Рассчитываем стоимость доставки…';
+        $this->pochtaAmountRub = null;
+        $this->dispatchPochtaTotals(0);
+
+        try {
+            $tariff = app(PochtaTariffService::class);
+            $weight = app(PackageWeightCalculator::class)->calculateFromCart(app(CartService::class)->get());
+
+            $quote = $tariff->quote(
+                weight: $weight,
+                country: $this->selectedCountry(),
+                destinationPostalCode: (string) ($this->fieldValues[CheckoutFieldKey::POSTAL_CODE] ?? ''),
+            );
+        } catch (\Throwable $exception) {
+            if ($requestId !== $this->pochtaRequestId) {
+                return;
+            }
+
+            $this->pochtaStatus = 'error';
+            $this->pochtaMessage = 'Не удалось рассчитать стоимость доставки. Попробуйте позже.';
+            $this->pochtaAmountRub = null;
+            $this->dispatchPochtaTotals(0);
+
+            return;
+        }
+
+        if ($requestId !== $this->pochtaRequestId) {
+            return;
+        }
+
+        $this->pochtaStatus = $quote->status;
+        $this->pochtaMessage = $quote->message;
+        $this->pochtaAmountRub = $quote->ok ? $quote->amountRub : null;
+        $this->dispatchPochtaTotals($quote->ok ? (float) $quote->amountRub : 0);
+    }
+
+    private function clearPochtaTariff(): void
+    {
+        $this->pochtaStatus = 'idle';
+        $this->pochtaMessage = '';
+        $this->pochtaAmountRub = null;
+        $this->dispatchPochtaTotals(0);
+    }
+
+    private function dispatchPochtaTotals(float $deliveryRub): void
+    {
+        $this->dispatch('pochta-delivery-updated', delivery: $deliveryRub);
     }
 
     private function refreshCityScope(): void

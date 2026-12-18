@@ -13,6 +13,7 @@ class Country extends Model
     protected $fillable = [
         'name',
         'iso2',
+        'pochta_country_code',
         'slug',
         'is_active',
         'has_region_directory',
@@ -23,6 +24,7 @@ class Country extends Model
         'is_active' => 'boolean',
         'has_region_directory' => 'boolean',
         'sort_order' => 'integer',
+        'pochta_country_code' => 'integer',
     ];
 
     public function regions(): HasMany

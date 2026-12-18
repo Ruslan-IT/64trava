@@ -15,6 +15,8 @@ class GetBlockAmlError
 
     public const IP_NOT_ALLOWED = 'ip_not_allowed';
 
+    public const ACCESS_DENIED = 'access_denied';
+
     public const NOT_FOUND = 'checking_not_found';
 
     public const AMBIGUOUS_FIND = 'ambiguous_findreport';
@@ -43,6 +45,8 @@ class GetBlockAmlError
 
     public const INSUFFICIENT_BALANCE_MESSAGE = 'AML-проверка не выполнена: недостаточно проверок на балансе GetBlock.net. Пополните пакет и повторите проверку.';
 
+    public const NEUTRAL_CONNECTION_MESSAGE = 'Не удалось проверить подключение к GetBlock.net. Проверьте настройки API и обратитесь к технической диагностике.';
+
     public static function classify(?int $httpStatus, ?int $rpcCode, ?string $message): string
     {
         $normalized = mb_strtolower(trim((string) $message));
@@ -70,15 +74,12 @@ class GetBlockAmlError
             return self::INVALID_API_KEY;
         }
 
-        if (
-            str_contains($normalized, 'ip')
-            && (str_contains($normalized, 'white') || str_contains($normalized, 'allow') || str_contains($normalized, 'denied') || str_contains($normalized, 'forbidden'))
-        ) {
+        if (self::messageIndicatesIpRestriction($normalized)) {
             return self::IP_NOT_ALLOWED;
         }
 
         if ($httpStatus === 403) {
-            return self::IP_NOT_ALLOWED;
+            return self::ACCESS_DENIED;
         }
 
         if ($httpStatus === 503 || str_contains($normalized, 'unavailable')) {
@@ -96,12 +97,37 @@ class GetBlockAmlError
         return self::UNKNOWN;
     }
 
+    public static function messageIndicatesIpRestriction(string $normalizedMessage): bool
+    {
+        if ($normalizedMessage === '') {
+            return false;
+        }
+
+        $mentionsIp = str_contains($normalizedMessage, 'ip');
+        $mentionsWhitelist = str_contains($normalizedMessage, 'whitelist')
+            || str_contains($normalizedMessage, 'white list')
+            || str_contains($normalizedMessage, 'white-list');
+
+        if ($mentionsWhitelist && ($mentionsIp || str_contains($normalizedMessage, 'address'))) {
+            return true;
+        }
+
+        return $mentionsIp && (
+            str_contains($normalizedMessage, 'not allowed')
+            || str_contains($normalizedMessage, 'not permitted')
+            || str_contains($normalizedMessage, 'denied')
+            || str_contains($normalizedMessage, 'forbidden')
+            || str_contains($normalizedMessage, 'restricted')
+        );
+    }
+
     public static function managerMessage(string $code, ?string $providerError = null): string
     {
         return match ($code) {
             self::INSUFFICIENT_BALANCE => self::INSUFFICIENT_BALANCE_MESSAGE,
             self::INVALID_API_KEY => 'AML-проверка не выполнена: неверный или отсутствующий API-токен GetBlock.net.',
             self::IP_NOT_ALLOWED => 'AML-проверка не выполнена: IP сервера не добавлен в whitelist GetBlock.net (профиль → API).',
+            self::ACCESS_DENIED => self::NEUTRAL_CONNECTION_MESSAGE,
             self::NOT_FOUND => 'Отчёт AML по этой транзакции на GetBlock.net не найден.',
             self::AMBIGUOUS_FIND => 'Поиск отчёта GetBlock.net вернул неоднозначный ответ. Платный запрос не отправлен.',
             self::UNAVAILABLE => 'AML-проверка не выполнена: сервис GetBlock.net временно недоступен.',
@@ -116,9 +142,7 @@ class GetBlockAmlError
                 .($providerError ? ': '.$providerError : '.'),
             self::BAD_REQUEST => 'AML-проверка не выполнена: некорректные параметры запроса'
                 .($providerError ? ': '.$providerError : '.'),
-            default => $providerError
-                ? 'AML-проверка не выполнена: '.$providerError
-                : 'AML-проверка не выполнена из-за ошибки GetBlock.net.',
+            default => self::NEUTRAL_CONNECTION_MESSAGE,
         };
     }
 }

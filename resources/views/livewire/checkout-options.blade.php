@@ -197,6 +197,21 @@
         </div>
         @enderror
 
+        @if($selectedDeliverySlug === \App\Services\PochtaTariffService::DELIVERY_SLUG)
+            <div class="checkout-note" style="margin-top: 14px;" wire:key="pochta-tariff-{{ $pochtaRequestId }}">
+                @if($pochtaStatus === 'loading')
+                    <p>Рассчитываем стоимость доставки…</p>
+                @elseif($pochtaStatus === 'ready' && $pochtaAmountRub !== null)
+                    <p>
+                        Предварительная стоимость доставки Почтой России:
+                        <strong>{{ number_format($pochtaAmountRub, 0, ',', ' ') }} ₽</strong>
+                    </p>
+                @elseif(filled($pochtaMessage))
+                    <p class="checkout-error" style="margin: 0;">{{ $pochtaMessage }}</p>
+                @endif
+            </div>
+        @endif
+
     </section>
 
 
@@ -500,7 +515,11 @@
                                 type="{{ $inputType }}"
                                 id="{{ $fieldId }}"
                                 name="{{ $fieldName }}"
-                                wire:model="fieldValues.{{ $field->field_key }}"
+                                @if($field->field_key === \App\Support\CheckoutFieldKey::POSTAL_CODE)
+                                    wire:model.live.debounce.500ms="fieldValues.{{ $field->field_key }}"
+                                @else
+                                    wire:model="fieldValues.{{ $field->field_key }}"
+                                @endif
                                 value="{{ $fieldValues[$field->field_key] ?? '' }}"
                                 placeholder="{{ $field->placeholder }}"
                                 @if($htmlRequired) required @endif

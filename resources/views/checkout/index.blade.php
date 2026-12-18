@@ -200,6 +200,17 @@
                             </span>
                         </div>
 
+                        <div
+                            class="order-row"
+                            id="delivery-cost-row"
+                            style="display: none;"
+                            data-goods-subtotal="{{ (float) $totalAmount }}"
+                            data-discount="{{ (float) ($discount ?? 0) }}"
+                        >
+                            <span>Доставка</span>
+                            <span id="delivery-cost">0 ₽</span>
+                        </div>
+
                         <div class="order-total">
                             <strong>Итог</strong>
                             <strong id="order-total">
@@ -398,10 +409,11 @@
                             '−' + promoAmount.toLocaleString('ru-RU') + ' ₽';
                     }
 
-                    if (totalElement) {
-                        totalElement.textContent =
-                            newTotal.toLocaleString('ru-RU') + ' ₽';
+                    const deliveryRow = document.getElementById('delivery-cost-row');
+                    if (deliveryRow) {
+                        deliveryRow.dataset.discount = String(promoAmount);
                     }
+                    window.__checkoutRecalcTotal?.();
 
                     if (promoMessage) {
                         promoMessage.textContent =
@@ -430,6 +442,47 @@
                 }
             });
         }
+
+        (() => {
+            const deliveryRow = document.getElementById('delivery-cost-row');
+            const deliveryCost = document.getElementById('delivery-cost');
+            const totalElement = document.getElementById('order-total');
+            let deliveryAmount = 0;
+
+            const recalc = () => {
+                if (! deliveryRow || ! totalElement) {
+                    return;
+                }
+
+                const goods = Number(deliveryRow.dataset.goodsSubtotal || 0) || 0;
+                const discount = Number(deliveryRow.dataset.discount || 0) || 0;
+                const total = Math.max(0, goods - discount + deliveryAmount);
+
+                if (deliveryAmount > 0) {
+                    deliveryRow.style.display = '';
+                    if (deliveryCost) {
+                        deliveryCost.textContent = deliveryAmount.toLocaleString('ru-RU') + ' ₽';
+                    }
+                } else {
+                    deliveryRow.style.display = 'none';
+                    if (deliveryCost) {
+                        deliveryCost.textContent = '0 ₽';
+                    }
+                }
+
+                totalElement.textContent = total.toLocaleString('ru-RU') + ' ₽';
+            };
+
+            window.__checkoutRecalcTotal = recalc;
+
+            document.addEventListener('livewire:init', () => {
+                Livewire.on('pochta-delivery-updated', (payload) => {
+                    const data = Array.isArray(payload) ? (payload[0] || {}) : (payload || {});
+                    deliveryAmount = Number(data.delivery ?? 0) || 0;
+                    recalc();
+                });
+            });
+        })();
     </script>
 
 

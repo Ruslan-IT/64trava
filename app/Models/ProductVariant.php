@@ -17,6 +17,8 @@ class ProductVariant extends Model
         'price',
         'old_price',
         'stock',
+        'unit_packaging_weight_g',
+        'weight_g',
     ];
 
     protected $casts = [
@@ -24,6 +26,8 @@ class ProductVariant extends Model
         'price' => 'decimal:2',
         'old_price' => 'decimal:2',
         'stock' => 'integer',
+        'unit_packaging_weight_g' => 'decimal:4',
+        'weight_g' => 'decimal:4',
     ];
 
     public function product(): BelongsTo

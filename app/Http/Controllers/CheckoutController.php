@@ -16,6 +16,8 @@ use App\Services\FlowPaySettingsService;
 use App\Services\ManualCryptoInvoiceService;
 use App\Services\OrderCreatedMailService;
 use App\Services\OrderExcelService;
+use App\Services\PackageWeightCalculator;
+use App\Services\PochtaTariffService;
 use App\Services\TelegramService;
 use App\Support\CheckoutSubmission;
 use Illuminate\Http\Request;
@@ -172,6 +174,8 @@ class CheckoutController extends Controller
         ExchangeRateService $exchangeRateService,
         ManualCryptoInvoiceService $manualCryptoInvoiceService,
         OrderCreatedMailService $orderCreatedMailService,
+        PackageWeightCalculator $packageWeightCalculator,
+        PochtaTariffService $pochtaTariffService,
     ) {
         /*
         |--------------------------------------------------------------------------
@@ -334,7 +338,39 @@ class CheckoutController extends Controller
             }
         }
 
-        $delivery = 0;
+        /*
+        |--------------------------------------------------------------------------
+        | Вес и стоимость доставки (Почта России — только серверный тариф)
+        |--------------------------------------------------------------------------
+        */
+
+        $packageWeight = $packageWeightCalculator->calculateFromCart($cartService->get());
+        $delivery = 0.0;
+        $pochtaSnapshot = null;
+
+        if ($pochtaTariffService->isRussianPost($deliveryMethod->slug)) {
+            $quote = $pochtaTariffService->quote(
+                weight: $packageWeight,
+                country: $pochtaTariffService->resolveCountry(
+                    $submission['country'] ?? null,
+                    $validated['city_scope'] ?? null,
+                ),
+                destinationPostalCode: (string) ($fieldValues[\App\Support\CheckoutFieldKey::POSTAL_CODE] ?? ''),
+            );
+
+            if (! $quote->ok || $quote->amountRub === null) {
+                return back()
+                    ->withInput()
+                    ->withErrors([
+                        'delivery' => $quote->message !== ''
+                            ? $quote->message
+                            : 'Не удалось рассчитать стоимость доставки Почтой России.',
+                    ]);
+            }
+
+            $delivery = (float) $quote->amountRub;
+            $pochtaSnapshot = $quote->snapshot;
+        }
 
         $total = $subtotal - $discount + $delivery;
 
@@ -429,8 +465,13 @@ class CheckoutController extends Controller
             'delivery' => $delivery,
 
             'total' => $total,
-        ];
 
+            'package_weight' => $packageWeight->toArray(),
+            'package_weight_g' => $packageWeight->totalWeightGrams(),
+            'package_weight_g_ceil' => $packageWeight->totalWeightGramsCeil(),
+            'package_weight_complete' => $packageWeight->isComplete,
+            'pochta_tariff' => $pochtaSnapshot,
+        ];
 
         /*
         |--------------------------------------------------------------------------

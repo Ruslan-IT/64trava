@@ -20,7 +20,7 @@ class GetBlockAmlClient
     public const META_CACHE_KEY = 'getblock_net_aml_meta_snapshot';
 
     /**
-     * @return array{ok: bool, http_status: int|null, message: string|null, error: string|null, error_code: string|null, raw: array<string, mixed>|null}
+     * @return array{ok: bool, http_status: int|null, message: string|null, error: string|null, error_code: string|null, request_id: string|null, rpc_code: int|null, raw: array<string, mixed>|null}
      */
     public function ping(): array
     {
@@ -33,6 +33,8 @@ class GetBlockAmlClient
                 'message' => null,
                 'error' => $response['error'],
                 'error_code' => $response['error_code'],
+                'request_id' => $response['request_id'] ?? null,
+                'rpc_code' => $response['rpc_code'] ?? null,
                 'raw' => $response['raw'],
             ];
         }
@@ -45,6 +47,8 @@ class GetBlockAmlClient
             'message' => is_string($message) ? $message : null,
             'error' => is_string($message) && strtoupper($message) === 'OK' ? null : 'ping_not_ok',
             'error_code' => is_string($message) && strtoupper($message) === 'OK' ? null : GetBlockAmlError::UNKNOWN,
+            'request_id' => $response['request_id'] ?? null,
+            'rpc_code' => $response['rpc_code'] ?? null,
             'raw' => $response['raw'],
         ];
     }
@@ -360,6 +364,7 @@ class GetBlockAmlClient
      *     error: string|null,
      *     error_code: string|null,
      *     rpc_code: int|null,
+     *     request_id: string|null,
      *     connection_lost: bool,
      *     raw: array<string, mixed>|null
      * }
@@ -386,6 +391,7 @@ class GetBlockAmlClient
 
         try {
             $response = Http::timeout($timeout)
+                ->withOptions($this->ipv4HttpOptions())
                 ->acceptJson()
                 ->withToken($token)
                 ->asJson()
@@ -398,6 +404,7 @@ class GetBlockAmlClient
                 'error' => 'connection_timeout_or_network: '.$exception->getMessage(),
                 'error_code' => GetBlockAmlError::CONNECTION,
                 'rpc_code' => null,
+                'request_id' => $requestId,
                 'connection_lost' => true,
                 'raw' => null,
             ];
@@ -417,6 +424,7 @@ class GetBlockAmlClient
                 'error' => $body !== '' ? mb_substr($body, 0, 300) : 'invalid_json_body',
                 'error_code' => $status >= 400 ? $code : GetBlockAmlError::INVALID_JSON,
                 'rpc_code' => null,
+                'request_id' => $requestId,
                 'connection_lost' => false,
                 'raw' => null,
             ];
@@ -434,6 +442,7 @@ class GetBlockAmlClient
                 'error' => $msg,
                 'error_code' => GetBlockAmlError::classify($authCode >= 100 ? $authCode : $status, null, $msg),
                 'rpc_code' => null,
+                'request_id' => $requestId,
                 'connection_lost' => false,
                 'raw' => $json,
             ];
@@ -454,6 +463,7 @@ class GetBlockAmlClient
                 'error' => $msg,
                 'error_code' => GetBlockAmlError::classify($status, $rpcCode, $msg),
                 'rpc_code' => $rpcCode,
+                'request_id' => $requestId,
                 'connection_lost' => false,
                 'raw' => $json,
             ];
@@ -469,6 +479,7 @@ class GetBlockAmlClient
                 'error' => $msg,
                 'error_code' => GetBlockAmlError::classify($status, null, $msg),
                 'rpc_code' => null,
+                'request_id' => $requestId,
                 'connection_lost' => false,
                 'raw' => $json,
             ];
@@ -482,6 +493,7 @@ class GetBlockAmlClient
                 'error' => 'missing_jsonrpc_result',
                 'error_code' => GetBlockAmlError::INVALID_JSON,
                 'rpc_code' => null,
+                'request_id' => $requestId,
                 'connection_lost' => false,
                 'raw' => $json,
             ];
@@ -494,8 +506,23 @@ class GetBlockAmlClient
             'error' => null,
             'error_code' => null,
             'rpc_code' => null,
+            'request_id' => $requestId,
             'connection_lost' => false,
             'raw' => $json,
+        ];
+    }
+
+    /**
+     * Force IPv4 only for GetBlock.net AML HTTP calls.
+     *
+     * @return array{curl: array<int, int>}
+     */
+    public function ipv4HttpOptions(): array
+    {
+        return [
+            'curl' => [
+                CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+            ],
         ];
     }
 

@@ -49,6 +49,15 @@ class ManualCryptoCheckoutTest extends TestCase
     {
         parent::setUp();
 
+        $this->artisan('migrate', [
+            '--path' => 'database/migrations/2026_12_17_170000_create_package_weight_settings_and_product_weight_columns.php',
+            '--force' => true,
+        ]);
+        $this->artisan('migrate', [
+            '--path' => 'database/migrations/2026_12_17_200000_add_pochta_tariff_settings.php',
+            '--force' => true,
+        ]);
+
         app(CryptoWalletSettingsService::class)->forgetCache();
         app(FlowPaySettingsService::class)->forgetCache();
 

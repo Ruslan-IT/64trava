@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Mockery;
 use Tests\TestCase;
@@ -113,6 +114,7 @@ class CryptoAmlCheckTest extends TestCase
 
     public function test_ping_success(): void
     {
+        Http::preventStrayRequests();
         Http::fake([
             'api.getblock.net/rpc/v1/request' => Http::response([
                 'jsonrpc' => '2.0',
@@ -123,13 +125,38 @@ class CryptoAmlCheckTest extends TestCase
 
         $ping = app(GetBlockAmlClient::class)->ping();
         $this->assertTrue($ping['ok']);
+        $this->assertSame('OK', $ping['message']);
         Http::assertSent(fn (Request $r) => $this->rpcMethod($r) === 'checkup.ping'
             && $this->assertRpcId($r)
             && $r->hasHeader('Authorization', 'Bearer test-net-token'));
+        Http::assertSentCount(1);
+    }
+
+    public function test_getblock_client_forces_ipv4(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(function (Request $request, array $options) {
+            $this->assertSame('checkup.ping', $request['method'] ?? null);
+            $this->assertSame(
+                CURL_IPRESOLVE_V4,
+                $options['curl'][CURLOPT_IPRESOLVE] ?? null
+            );
+
+            return Http::response([
+                'jsonrpc' => '2.0',
+                'id' => $request['id'] ?? 'x',
+                'result' => ['message' => 'OK'],
+            ], 200);
+        });
+
+        $ping = app(GetBlockAmlClient::class)->ping();
+        $this->assertTrue($ping['ok']);
+        Http::assertSentCount(1);
     }
 
     public function test_ping_invalid_token(): void
     {
+        Http::preventStrayRequests();
         Http::fake([
             'api.getblock.net/rpc/v1/request' => Http::response([
                 'error' => 'Your request was made with invalid credentials.',
@@ -140,10 +167,29 @@ class CryptoAmlCheckTest extends TestCase
         $ping = app(CryptoAmlCheckService::class)->pingConnection();
         $this->assertFalse($ping['ok']);
         $this->assertSame(GetBlockAmlError::INVALID_API_KEY, $ping['error_code']);
+        $this->assertStringNotContainsString('whitelist', mb_strtolower($ping['label']));
+    }
+
+    public function test_ping_http_403_without_whitelist_is_not_classified_as_ip(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'api.getblock.net/rpc/v1/request' => Http::response([
+                'error' => 'Forbidden',
+                'code' => 403,
+            ], 403),
+        ]);
+
+        $ping = app(CryptoAmlCheckService::class)->pingConnection();
+        $this->assertFalse($ping['ok']);
+        $this->assertSame(GetBlockAmlError::ACCESS_DENIED, $ping['error_code']);
+        $this->assertSame(GetBlockAmlError::NEUTRAL_CONNECTION_MESSAGE, $ping['label']);
+        $this->assertStringNotContainsString('whitelist', mb_strtolower($ping['label']));
     }
 
     public function test_ping_ip_whitelist(): void
     {
+        Http::preventStrayRequests();
         Http::fake([
             'api.getblock.net/rpc/v1/request' => Http::response([
                 'error' => 'IP address is not in whitelist',
@@ -154,6 +200,56 @@ class CryptoAmlCheckTest extends TestCase
         $ping = app(CryptoAmlCheckService::class)->pingConnection();
         $this->assertFalse($ping['ok']);
         $this->assertSame(GetBlockAmlError::IP_NOT_ALLOWED, $ping['error_code']);
+    }
+
+    public function test_ping_unknown_error_uses_neutral_message(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'api.getblock.net/rpc/v1/request' => Http::response([
+                'error' => 'provider exploded',
+                'code' => 500,
+            ], 500),
+        ]);
+
+        $ping = app(CryptoAmlCheckService::class)->pingConnection();
+        $this->assertFalse($ping['ok']);
+        $this->assertSame(GetBlockAmlError::UNKNOWN, $ping['error_code']);
+        $this->assertSame(GetBlockAmlError::NEUTRAL_CONNECTION_MESSAGE, $ping['label']);
+    }
+
+    public function test_ping_logs_diagnostics_without_secrets(): void
+    {
+        Http::preventStrayRequests();
+        Log::spy();
+
+        Http::fake([
+            'api.getblock.net/rpc/v1/request' => Http::response([
+                'error' => 'Forbidden Bearer test-net-token',
+                'code' => 403,
+            ], 403),
+        ]);
+
+        $ping = app(CryptoAmlCheckService::class)->pingConnection();
+        $this->assertFalse($ping['ok']);
+
+        Log::shouldHaveReceived('warning')->withArgs(function ($message, $context) {
+            if ($message !== 'crypto.aml.ping' || ! is_array($context)) {
+                return false;
+            }
+
+            $encoded = json_encode($context, JSON_UNESCAPED_UNICODE) ?: '';
+
+            return ($context['method'] ?? null) === 'checkup.ping'
+                && is_string($context['request_id'] ?? null)
+                && ($context['http_status'] ?? null) === 403
+                && ($context['error_code'] ?? null) === GetBlockAmlError::ACCESS_DENIED
+                && ! array_key_exists('token', $context)
+                && ! array_key_exists('authorization', $context)
+                && ! array_key_exists('Authorization', $context)
+                && ! str_contains($encoded, 'test-net-token')
+                && ! str_contains(mb_strtolower($encoded), 'bearer test-net-token');
+        })->once();
     }
 
     public function test_usdt_checktx_params_and_review_status(): void

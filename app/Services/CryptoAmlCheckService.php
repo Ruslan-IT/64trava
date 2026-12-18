@@ -225,6 +225,15 @@ class CryptoAmlCheckService
                 ? GetBlockAmlError::MISSING_TOKEN
                 : GetBlockAmlError::UNKNOWN;
 
+            $this->logPingResult(
+                ok: false,
+                requestId: null,
+                httpStatus: null,
+                rpcCode: null,
+                error: $exception->getMessage(),
+                errorCode: $code,
+            );
+
             return [
                 'ok' => false,
                 'label' => GetBlockAmlError::managerMessage($code, $exception->getMessage()),
@@ -233,6 +242,15 @@ class CryptoAmlCheckService
         }
 
         if ($ping['ok']) {
+            $this->logPingResult(
+                ok: true,
+                requestId: $ping['request_id'] ?? null,
+                httpStatus: $ping['http_status'] ?? null,
+                rpcCode: $ping['rpc_code'] ?? null,
+                error: null,
+                errorCode: null,
+            );
+
             return [
                 'ok' => true,
                 'label' => 'GetBlock.net AML: соединение OK (checkup.ping).',
@@ -242,11 +260,58 @@ class CryptoAmlCheckService
 
         $code = $ping['error_code'] ?? GetBlockAmlError::UNKNOWN;
 
+        $this->logPingResult(
+            ok: false,
+            requestId: $ping['request_id'] ?? null,
+            httpStatus: $ping['http_status'] ?? null,
+            rpcCode: $ping['rpc_code'] ?? null,
+            error: $ping['error'] ?? null,
+            errorCode: $code,
+        );
+
         return [
             'ok' => false,
             'label' => GetBlockAmlError::managerMessage($code, $ping['error'] ?? null),
             'error_code' => $code,
         ];
+    }
+
+    private function logPingResult(
+        bool $ok,
+        mixed $requestId,
+        mixed $httpStatus,
+        mixed $rpcCode,
+        mixed $error,
+        ?string $errorCode,
+    ): void {
+        $safeError = is_string($error) ? $this->safePingErrorText($error) : null;
+
+        $context = [
+            'stage' => 'aml_ping',
+            'method' => 'checkup.ping',
+            'request_id' => is_string($requestId) ? $requestId : null,
+            'http_status' => is_numeric($httpStatus) ? (int) $httpStatus : null,
+            'rpc_code' => is_numeric($rpcCode) ? (int) $rpcCode : null,
+            'error' => $safeError,
+            'error_code' => $errorCode,
+            'ok' => $ok,
+        ];
+
+        if ($ok) {
+            CryptoLog::info('crypto.aml.ping', $context);
+
+            return;
+        }
+
+        CryptoLog::warning('crypto.aml.ping', $context);
+    }
+
+    private function safePingErrorText(string $error): string
+    {
+        $redacted = preg_replace('/Bearer\s+\S+/i', 'Bearer [redacted]', $error) ?? $error;
+        $redacted = preg_replace('/Authorization:\s*\S+/i', 'Authorization: [redacted]', $redacted) ?? $redacted;
+
+        return mb_substr($redacted, 0, 300);
     }
 
     /**

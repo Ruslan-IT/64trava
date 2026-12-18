@@ -46,6 +46,11 @@ class CountryResource extends Resource
                 ->unique(ignoreRecord: true)
                 ->dehydrateStateUsing(fn (?string $state, callable $get): string => $state ?: Str::slug((string) $get('name'))),
             TextInput::make('iso2')->label('ISO2')->maxLength(2),
+            TextInput::make('pochta_country_code')
+                ->label('Код страны Почты России (РТМ-2)')
+                ->numeric()
+                ->nullable()
+                ->helperText('Официальный код из справочника tariff.pochta.ru/v2/dictionary/country. Для России не нужен.'),
             TextInput::make('sort_order')->label('Порядок')->numeric()->default(0),
             Toggle::make('is_active')->label('Активна')->default(true),
             Toggle::make('has_region_directory')->label('Есть справочник регионов')->default(false),
@@ -59,6 +64,7 @@ class CountryResource extends Resource
                 TextColumn::make('sort_order')->label('#')->sortable(),
                 TextColumn::make('name')->label('Название')->searchable()->sortable(),
                 TextColumn::make('iso2')->label('ISO'),
+                TextColumn::make('pochta_country_code')->label('РТМ-2')->placeholder('—'),
                 ToggleColumn::make('is_active')->label('Активна'),
                 IconColumn::make('has_region_directory')->label('Регионы')->boolean(),
             ])

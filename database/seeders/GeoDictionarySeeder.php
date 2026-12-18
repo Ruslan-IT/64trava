@@ -21,27 +21,31 @@ class GeoDictionarySeeder extends Seeder
     private function seedCountries(): Country
     {
         $rows = [
-            ['name' => 'Россия', 'iso2' => 'RU', 'slug' => Country::SLUG_RUSSIA, 'has_region_directory' => true, 'sort_order' => 1],
-            ['name' => 'Армения', 'iso2' => 'AM', 'slug' => 'armenia', 'has_region_directory' => false, 'sort_order' => 2],
-            ['name' => 'Казахстан', 'iso2' => 'KZ', 'slug' => 'kazakhstan', 'has_region_directory' => false, 'sort_order' => 3],
-            ['name' => 'Киргизия', 'iso2' => 'KG', 'slug' => 'kyrgyzstan', 'has_region_directory' => false, 'sort_order' => 4],
-            ['name' => 'Индия', 'iso2' => 'IN', 'slug' => 'india', 'has_region_directory' => false, 'sort_order' => 5],
-            ['name' => 'Таиланд', 'iso2' => 'TH', 'slug' => 'thailand', 'has_region_directory' => false, 'sort_order' => 6],
+            ['name' => 'Россия', 'iso2' => 'RU', 'slug' => Country::SLUG_RUSSIA, 'has_region_directory' => true, 'sort_order' => 1, 'pochta_country_code' => null],
+            // PTM-2 codes from https://tariff.pochta.ru/v2/dictionary/country
+            ['name' => 'Армения', 'iso2' => 'AM', 'slug' => 'armenia', 'has_region_directory' => false, 'sort_order' => 2, 'pochta_country_code' => 51],
+            ['name' => 'Казахстан', 'iso2' => 'KZ', 'slug' => 'kazakhstan', 'has_region_directory' => false, 'sort_order' => 3, 'pochta_country_code' => 398],
+            ['name' => 'Киргизия', 'iso2' => 'KG', 'slug' => 'kyrgyzstan', 'has_region_directory' => false, 'sort_order' => 4, 'pochta_country_code' => 417],
+            ['name' => 'Индия', 'iso2' => 'IN', 'slug' => 'india', 'has_region_directory' => false, 'sort_order' => 5, 'pochta_country_code' => 356],
+            ['name' => 'Таиланд', 'iso2' => 'TH', 'slug' => 'thailand', 'has_region_directory' => false, 'sort_order' => 6, 'pochta_country_code' => 764],
         ];
 
         $russia = null;
 
         foreach ($rows as $row) {
-            $country = Country::query()->updateOrCreate(
-                ['slug' => $row['slug']],
-                [
-                    'name' => $row['name'],
-                    'iso2' => $row['iso2'],
-                    'has_region_directory' => $row['has_region_directory'],
-                    'is_active' => true,
-                    'sort_order' => $row['sort_order'],
-                ]
-            );
+            $country = Country::query()->firstOrNew(['slug' => $row['slug']]);
+            $country->fill([
+                'name' => $row['name'],
+                'iso2' => $row['iso2'],
+                'has_region_directory' => $row['has_region_directory'],
+                'is_active' => true,
+                'sort_order' => $row['sort_order'],
+            ]);
+            // Do not overwrite admin-edited PTM-2 codes.
+            if ($country->pochta_country_code === null && $row['pochta_country_code'] !== null) {
+                $country->pochta_country_code = $row['pochta_country_code'];
+            }
+            $country->save();
 
             if ($country->slug === Country::SLUG_RUSSIA) {
                 $russia = $country;
