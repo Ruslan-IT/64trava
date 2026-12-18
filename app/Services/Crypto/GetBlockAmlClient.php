@@ -515,14 +515,12 @@ class GetBlockAmlClient
     /**
      * Force IPv4 only for GetBlock.net AML HTTP calls.
      *
-     * @return array{curl: array<int, int>}
+     * @return array{force_ip_resolve: string}
      */
     public function ipv4HttpOptions(): array
     {
         return [
-            'curl' => [
-                CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
-            ],
+            'force_ip_resolve' => 'v4',
         ];
     }
 

@@ -51,6 +51,8 @@ class CryptoLoggingTest extends TestCase
     {
         parent::setUp();
 
+        Http::preventStrayRequests();
+
         config([
             'services.getblock_net_aml.api_token' => '',
             'services.getblock_net_aml.url' => 'https://api.getblock.net/rpc/v1/request',

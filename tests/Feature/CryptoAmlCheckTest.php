@@ -57,6 +57,8 @@ class CryptoAmlCheckTest extends TestCase
     {
         parent::setUp();
 
+        Http::preventStrayRequests();
+
         $this->ensureAmlCategoryColumns();
 
         config([
@@ -137,10 +139,8 @@ class CryptoAmlCheckTest extends TestCase
         Http::preventStrayRequests();
         Http::fake(function (Request $request, array $options) {
             $this->assertSame('checkup.ping', $request['method'] ?? null);
-            $this->assertSame(
-                CURL_IPRESOLVE_V4,
-                $options['curl'][CURLOPT_IPRESOLVE] ?? null
-            );
+            $this->assertSame('v4', $options['force_ip_resolve'] ?? null);
+            $this->assertArrayNotHasKey('curl', $options);
 
             return Http::response([
                 'jsonrpc' => '2.0',
