@@ -167,7 +167,10 @@ class CryptoAmlReportUiTest extends TestCase
         $this->actingAs(User::factory()->create());
         Http::fake();
 
-        Livewire::test(OrderDetails::class, ['number' => 'ORD-AML-UI'])
+        $page = Livewire::test(OrderDetails::class, ['number' => 'ORD-AML-UI'])
+            ->assertSee('crypto-payment-fullwidth', false)
+            ->assertSee('crypto-payment-card', false)
+            ->assertSee('Оплата криптовалютой')
             ->assertSee('Проверка AML — GetBlock.net')
             ->assertSee('ui-hash-1')
             ->assertSee('ui-hash-old')
@@ -183,6 +186,17 @@ class CryptoAmlReportUiTest extends TestCase
             ->assertSee('Открыть отчёт GetBlock.net')
             ->assertSee('Исходный ответ API (JSON)')
             ->assertSee('keep-visible-json');
+
+        $html = $page->html();
+        $sidebarPos = strpos($html, 'class="order-sidebar"');
+        $fullWidthPos = strpos($html, 'class="crypto-payment-fullwidth"');
+        $cryptoTitlePos = strpos($html, 'Оплата криптовалютой');
+        $this->assertNotFalse($sidebarPos);
+        $this->assertNotFalse($fullWidthPos);
+        $this->assertNotFalse($cryptoTitlePos);
+        $this->assertGreaterThan($sidebarPos, $fullWidthPos);
+        $this->assertGreaterThan($fullWidthPos, $cryptoTitlePos);
+        $this->assertSame(1, substr_count($html, 'Оплата криптовалютой'));
 
         Http::fake();
         Livewire::test(OrderDetails::class, ['number' => 'ORD-AML-UI'])
