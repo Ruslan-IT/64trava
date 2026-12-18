@@ -185,7 +185,12 @@ class CryptoAmlReportUiTest extends TestCase
             ->assertSee('https://getblock.net/en/report-download/ui-hash-1')
             ->assertSee('Открыть отчёт GetBlock.net')
             ->assertSee('Исходный ответ API (JSON)')
-            ->assertSee('keep-visible-json');
+            ->assertSee('keep-visible-json')
+            ->assertSee('Открыть в Explorer ↗')
+            ->assertSee('https://mempool.space/tx/btc_ui_report', false)
+            ->assertSee('Обозреватель блокчейна Bitcoin — просмотр транзакции и её подтверждений.')
+            ->assertDontSee('tronscan.org', false)
+            ->assertDontSee('Обозреватель блокчейна TRON');
 
         $html = $page->html();
         $sidebarPos = strpos($html, 'class="order-sidebar"');
@@ -206,6 +211,64 @@ class CryptoAmlReportUiTest extends TestCase
         $this->assertSame(OrderPaymentStatus::PENDING, $payment->fresh()->status);
         $this->assertSame(2, CryptoAmlCheck::query()->where('txid', 'btc_ui_report')->count());
         $this->assertEquals($payload, CryptoAmlCheck::query()->where('report_id', 'ui-hash-1')->first()->response_payload);
+    }
+
+    public function test_usdt_order_page_links_to_tronscan_with_russian_hint(): void
+    {
+        $method = CheckoutPaymentMethod::query()->firstOrCreate(
+            ['slug' => OrderPayment::METHOD_CRYPTO_USDT],
+            ['name' => 'USDT TRC-20', 'is_active' => true, 'sort_order' => 110],
+        );
+
+        $address = 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf';
+        $txid = 'usdt_ui_explorer';
+
+        $payment = OrderPayment::query()->create([
+            'order_number' => 'ORD-USDT-EXPLORER',
+            'amount' => 1500,
+            'payment_method' => $method->slug,
+            'provider' => OrderPayment::PROVIDER_MANUAL_CRYPTO,
+            'pay_currency' => 'USDT',
+            'pay_amount' => '15.00',
+            'status' => OrderPaymentStatus::PENDING,
+            'access_token_hash' => hash('sha256', 'token-ORD-USDT-EXPLORER'),
+            'payment_details' => [
+                'wallet_address' => $address,
+                'network' => 'TRC-20',
+            ],
+        ]);
+
+        CryptoIncomingTransaction::query()->create([
+            'asset' => 'usdt',
+            'network' => 'trc20',
+            'txid' => $txid,
+            'to_address' => $address,
+            'amount' => '15.00',
+            'confirmed' => true,
+            'confirmations' => 20,
+            'occurred_at' => Carbon::parse('2026-12-18 11:05:00'),
+            'detected_at' => now(),
+            'last_seen_at' => now(),
+            'match_status' => CryptoIncomingTransaction::MATCH_MATCHED,
+            'order_payment_id' => $payment->id,
+            'matched_at' => now(),
+            'aml_status' => CryptoAmlStatus::PENDING,
+        ]);
+
+        $this->mockOrder('ORD-USDT-EXPLORER');
+        Filament::setCurrentPanel('admin');
+        $this->actingAs(User::factory()->create());
+        Http::fake();
+
+        Livewire::test(OrderDetails::class, ['number' => 'ORD-USDT-EXPLORER'])
+            ->assertSee('Открыть в Explorer ↗')
+            ->assertSee('https://tronscan.org/#/transaction/usdt_ui_explorer', false)
+            ->assertSee('Обозреватель блокчейна TRON — просмотр транзакции и её подтверждений.')
+            ->assertDontSee('mempool.space/tx/', false)
+            ->assertDontSee('Обозреватель блокчейна Bitcoin');
+
+        Http::assertNothingSent();
+        $this->assertSame(OrderPaymentStatus::PENDING, $payment->fresh()->status);
     }
 
     public function test_missing_signal_value_is_not_rendered_as_zero(): void

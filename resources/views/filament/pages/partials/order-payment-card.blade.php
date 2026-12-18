@@ -218,10 +218,13 @@
                                         @if($cryptoIncoming->explorerUrl())
                                             <div class="summary-row">
                                                 <span class="summary-label">Explorer</span>
-                                                <span class="summary-value">
+                                                <span class="summary-value crypto-explorer-value">
                                                     <a href="{{ $cryptoIncoming->explorerUrl() }}" target="_blank" rel="noopener">
-                                                        Открыть в explorer
+                                                        Открыть в Explorer ↗
                                                     </a>
+                                                    @if($cryptoIncoming->explorerHint())
+                                                        <span class="crypto-explorer-hint">{{ $cryptoIncoming->explorerHint() }}</span>
+                                                    @endif
                                                 </span>
                                             </div>
                                         @endif

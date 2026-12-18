@@ -162,6 +162,30 @@ class CryptoIncomingTransaction extends Model
         };
     }
 
+    public function explorerHint(): ?string
+    {
+        if (! $this->explorerUrl()) {
+            return null;
+        }
+
+        $asset = strtolower(trim((string) $this->asset));
+        $network = strtolower(trim((string) $this->network));
+        $isUsdt = $asset === self::ASSET_USDT;
+        $isTrc20 = in_array($network, [self::NETWORK_TRC20, 'trc-20', 'tron'], true);
+        $isBitcoin = $asset === self::ASSET_BTC
+            || in_array($network, [self::NETWORK_BITCOIN, 'btc'], true);
+
+        if ($isUsdt || ($isTrc20 && ! $isBitcoin)) {
+            return 'Обозреватель блокчейна TRON — просмотр транзакции и её подтверждений.';
+        }
+
+        if ($isBitcoin) {
+            return 'Обозреватель блокчейна Bitcoin — просмотр транзакции и её подтверждений.';
+        }
+
+        return null;
+    }
+
     public function assetLabel(): string
     {
         return match ($this->asset) {

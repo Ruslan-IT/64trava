@@ -127,6 +127,25 @@
             overflow-wrap: anywhere;
         }
 
+        .crypto-explorer-value {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 4px;
+            min-width: 0;
+            max-width: min(100%, 28rem);
+        }
+
+        .crypto-explorer-hint {
+            display: block;
+            color: #6b7280;
+            font-size: 12px;
+            font-weight: 400;
+            line-height: 1.4;
+            text-align: right;
+            white-space: normal;
+        }
+
         .crypto-payment-fullwidth .payment-actions,
         .crypto-payment-fullwidth .payment-reject-input {
             max-width: 420px;
@@ -816,6 +835,10 @@
         .dark .product-price,
         .dark .summary-value {
             color: var(--gray-200, #e5e7eb);
+        }
+
+        .dark .crypto-explorer-hint {
+            color: #9ca3af;
         }
 
         .dark .product-quantity {
