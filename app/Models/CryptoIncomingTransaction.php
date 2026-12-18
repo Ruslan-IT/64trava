@@ -49,6 +49,10 @@ class CryptoIncomingTransaction extends Model
         'order_payment_id',
         'matched_at',
         'match_note',
+        'is_late',
+        'match_source',
+        'matched_by',
+        'match_comment',
         'aml_status',
         'aml_risk_score',
         'aml_provider_category',
@@ -62,6 +66,7 @@ class CryptoIncomingTransaction extends Model
         'detected_at' => 'datetime',
         'last_seen_at' => 'datetime',
         'matched_at' => 'datetime',
+        'is_late' => 'boolean',
         'aml_checked_at' => 'datetime',
         'aml_risk_score' => 'integer',
         'raw' => 'array',
@@ -72,9 +77,54 @@ class CryptoIncomingTransaction extends Model
         'aml_status' => CryptoAmlStatus::NONE,
     ];
 
+    public const MATCH_SOURCE_AUTO = 'auto';
+
+    public const MATCH_SOURCE_MANUAL = 'manual';
+
+    public const LATE_NOTE = 'late payment after expires_at; awaiting manager';
+
+    public const HOLD_LATE = 'late payment after expires_at; awaiting manager';
+
+    public const HOLD_PARTIAL = 'partial amount; awaiting manager';
+
+    public const HOLD_OVER = 'over amount; awaiting manager';
+
+    public const HOLD_MULTIPLE = 'multiple invoices with same remaining amount';
+
+    public const HOLD_REUSED = 'reused amount after expired invoice; awaiting manager';
+
+    public const HOLD_NO_TIME = 'insufficient occurred_at; awaiting manager';
+
     public function orderPayment(): BelongsTo
     {
         return $this->belongsTo(OrderPayment::class);
+    }
+
+    public function matchedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'matched_by');
+    }
+
+    public function needsManualResolution(): bool
+    {
+        return $this->order_payment_id === null
+            && (
+                $this->match_status === self::MATCH_AMBIGUOUS
+                || ($this->match_status === self::MATCH_UNMATCHED && $this->is_late)
+            );
+    }
+
+    public function holdReasonLabel(): string
+    {
+        return match ($this->match_note) {
+            self::HOLD_LATE, self::LATE_NOTE => 'Поздняя оплата',
+            self::HOLD_PARTIAL => 'Частичная сумма',
+            self::HOLD_OVER => 'Избыточная сумма',
+            self::HOLD_MULTIPLE, 'multiple open invoices; need exact amount' => 'Несколько кандидатов',
+            self::HOLD_REUSED => 'Повторно использованная сумма',
+            self::HOLD_NO_TIME => 'Недостаточно данных о времени поступления',
+            default => (string) ($this->match_note ?: '—'),
+        };
     }
 
     public function amlChecks(): HasMany
@@ -139,7 +189,7 @@ class CryptoIncomingTransaction extends Model
             self::MATCH_LATE => 'matched_late',
             self::MATCH_UNMATCHED => 'unmatched',
             self::MATCH_IGNORED_OLD => 'ignored_old',
-            self::MATCH_AMBIGUOUS => 'ambiguous',
+            self::MATCH_AMBIGUOUS => 'ручная проверка',
             default => (string) ($this->match_status ?: '—'),
         };
     }

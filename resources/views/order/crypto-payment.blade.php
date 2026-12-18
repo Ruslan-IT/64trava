@@ -14,7 +14,8 @@
         $amountLabel = (string) $payment->pay_amount;
         $isPaid = $payment->status === \App\Support\OrderPaymentStatus::PAID;
         $isRejected = $payment->status === \App\Support\OrderPaymentStatus::REJECTED;
-        $isPending = ! $isPaid && ! $isRejected;
+        $isExpired = $payment->status === \App\Support\OrderPaymentStatus::EXPIRED;
+        $isPending = ! $isPaid && ! $isRejected && ! $isExpired;
         $currencyTitle = $currency === 'USDT' ? 'USDT' : 'Bitcoin (BTC)';
     @endphp
 
@@ -53,6 +54,8 @@
                             Оплата принята. Спасибо за заказ!
                         @elseif($isRejected)
                             Оплата отклонена@if(filled($payment->rejection_reason)): {{ $payment->rejection_reason }}@endif
+                        @elseif($isExpired)
+                            Срок счёта истёк. Если перевод уже отправлен, дождитесь решения менеджера.
                         @endif
                     </span>
                 </div>
@@ -60,6 +63,10 @@
                 @if($isPending)
                     <div class="order-payment__notice order-crypto-shell__notice order-crypto-shell__notice--pending" id="crypto-payment-pending-box">
                         Ожидание оплаты. После перевода дождитесь подтверждения менеджером.
+                    </div>
+                @elseif($isExpired)
+                    <div class="order-payment__notice order-crypto-shell__notice" id="crypto-payment-expired-box">
+                        Срок счёта истёк. Если перевод уже отправлен, дождитесь решения менеджера.
                     </div>
                 @endif
 
@@ -79,6 +86,9 @@
 
                 <p class="order-crypto-payment__note">
                     Сумма в криптовалюте рассчитана по текущему курсу на момент создания счёта.
+                    @if($payment->expires_at)
+                        Счёт действует до {{ $payment->expires_at->format('d.m.Y H:i') }}.
+                    @endif
                 </p>
 
                 <div class="order-crypto-payment__card">

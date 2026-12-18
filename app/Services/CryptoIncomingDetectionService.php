@@ -439,10 +439,12 @@ class CryptoIncomingDetectionService
         }
 
         $now = now();
-        $isOld = $this->monitors->isBeforeMonitor(
-            $parsed['occurred_at'] instanceof Carbon ? $parsed['occurred_at'] : null,
-            $monitor,
-        );
+        $occurredAt = $parsed['occurred_at'] instanceof Carbon ? $parsed['occurred_at'] : null;
+        // Confirmed TX without a chain timestamp must stay visible for manual review.
+        // Unconfirmed BTC without block time stays ignored until the timestamp appears.
+        $isOld = $occurredAt === null
+            ? ! (bool) $parsed['confirmed']
+            : $this->monitors->isBeforeMonitor($occurredAt, $monitor);
 
         $existing = CryptoIncomingTransaction::query()
             ->where('asset', $parsed['asset'])
@@ -481,6 +483,7 @@ class CryptoIncomingDetectionService
         $hadNoOccurredAt = $existing->occurred_at === null;
         $newOccurredAt = $parsed['occurred_at'] instanceof Carbon ? $parsed['occurred_at'] : null;
 
+        // Chain refresh must not reset match assignment or the sticky late flag.
         $updates = [
             'to_address' => $parsed['to_address'],
             'amount' => $parsed['amount'],

@@ -160,7 +160,12 @@ class OrderPayment extends Model
         }
 
         if ($this->isManualCrypto()) {
-            return $this->status === OrderPaymentStatus::PENDING;
+            if ($this->status === OrderPaymentStatus::PENDING) {
+                return true;
+            }
+
+            return $this->status === OrderPaymentStatus::EXPIRED
+                && $this->primaryCryptoIncoming()?->isAssigned() === true;
         }
 
         return $this->status === OrderPaymentStatus::REVIEW
@@ -174,7 +179,12 @@ class OrderPayment extends Model
         }
 
         if ($this->isManualCrypto()) {
-            return $this->status === OrderPaymentStatus::PENDING;
+            if ($this->status === OrderPaymentStatus::PENDING) {
+                return true;
+            }
+
+            return $this->status === OrderPaymentStatus::EXPIRED
+                && $this->primaryCryptoIncoming()?->isAssigned() === true;
         }
 
         return $this->status === OrderPaymentStatus::REVIEW
@@ -202,7 +212,8 @@ class OrderPayment extends Model
             ."К оплате: {$this->pay_amount} {$currency}\n"
             ."Сеть: {$network}\n"
             ."Адрес: {$address}\n"
-            ."Создан: {$createdAt}";
+            ."Создан: {$createdAt}"
+            .($this->expires_at ? "\nДействует до: ".$this->expires_at->format('d.m.Y H:i') : '');
     }
 
     /**
@@ -319,6 +330,7 @@ class OrderPayment extends Model
      * @param  array{
      *     pay_currency: string,
      *     pay_amount: string,
+     *     base_pay_amount?: string,
      *     amount_usd: float,
      *     fx_rate: float,
      *     fx_base_rate: float,
@@ -353,6 +365,7 @@ class OrderPayment extends Model
             'fx_fetched_at' => $invoice['fx_fetched_at'],
             'pay_currency' => $invoice['pay_currency'],
             'pay_amount' => $invoice['pay_amount'],
+            'expires_at' => $invoice['expires_at'] ?? now()->addMinutes(60),
             'status' => OrderPaymentStatus::PENDING,
             'access_token_hash' => hash('sha256', $token),
             'payment_details' => [
@@ -364,6 +377,7 @@ class OrderPayment extends Model
                 'amount_rub' => $amountRub,
                 'amount_usd' => (float) $invoice['amount_usd'],
                 'pay_currency' => $invoice['pay_currency'],
+                'base_pay_amount' => $invoice['base_pay_amount'] ?? $invoice['pay_amount'],
                 'pay_amount' => $invoice['pay_amount'],
                 'fx_base_rate' => $invoice['fx_base_rate'],
                 'fx_markup_percent' => $invoice['fx_markup_percent'],

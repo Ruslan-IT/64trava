@@ -51,6 +51,11 @@ Schedule::command('queue:work --stop-when-empty --timeout=7200')
     ->withoutOverlapping()
     ->runInBackground();
 
+Schedule::command('crypto:expire-invoices')
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->runInBackground();
+
 Schedule::command('crypto:detect-incoming btc')
     ->everyMinute()
     ->withoutOverlapping()

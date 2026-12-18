@@ -39,6 +39,10 @@ class CryptoIncomingMatcherService
         $query = CryptoIncomingTransaction::query()
             ->where('match_status', CryptoIncomingTransaction::MATCH_UNMATCHED)
             ->whereNull('order_payment_id')
+            ->where(function ($query) {
+                $query->where('is_late', false)
+                    ->orWhereNull('is_late');
+            })
             ->orderBy('occurred_at')
             ->orderBy('id');
 
@@ -61,7 +65,19 @@ class CryptoIncomingMatcherService
     {
         if ($tx->order_payment_id !== null
             || $tx->match_status !== CryptoIncomingTransaction::MATCH_UNMATCHED
+            || $tx->is_late
         ) {
+            return 'skipped';
+        }
+
+        // Confirmed TX without occurred_at cannot be placed in an invoice window.
+        if ($tx->occurred_at === null) {
+            if ($tx->confirmed) {
+                $this->holdForManualReview($tx, CryptoIncomingTransaction::HOLD_NO_TIME, false);
+
+                return 'ambiguous';
+            }
+
             return 'skipped';
         }
 
@@ -83,9 +99,56 @@ class CryptoIncomingMatcherService
             return 'skipped';
         }
 
-        $candidates = $this->candidatePayments($tx);
+        $decimals = $tx->asset === CryptoIncomingTransaction::ASSET_BTC ? 8 : 6;
+        $txMinor = $this->toMinor($tx->amount, $decimals);
 
-        if ($candidates->isEmpty()) {
+        if ($txMinor === null || $this->compareMinor($txMinor, '0') <= 0) {
+            return 'skipped';
+        }
+
+        $lateExact = $this->exactLatePayments($tx);
+        $candidates = $this->candidatePayments($tx);
+        $exact = [];
+        $open = [];
+
+        foreach ($candidates as $payment) {
+            $remaining = $this->remainingAmountMinor($payment, $decimals);
+            if ($remaining === null || $this->compareMinor($remaining, '0') <= 0) {
+                continue;
+            }
+
+            $open[] = ['payment' => $payment, 'remaining' => $remaining];
+
+            if ($this->compareMinor($txMinor, $remaining) === 0) {
+                $exact[] = $payment;
+            }
+        }
+
+        $lateOpen = $this->latePaymentsWithRemaining($tx);
+
+        // Any unpaid invoice that already expired before this TX makes the destination unsafe to guess.
+        // Exact reuse, late partial and late overpay are all held for the manager.
+        if ($lateOpen->isNotEmpty()) {
+            $reason = ($lateExact->isNotEmpty() && $exact !== [])
+                ? CryptoIncomingTransaction::HOLD_REUSED
+                : CryptoIncomingTransaction::HOLD_LATE;
+            $this->holdForManualReview($tx, $reason, true);
+
+            return 'ambiguous';
+        }
+
+        if (count($exact) > 1) {
+            $this->holdForManualReview($tx, CryptoIncomingTransaction::HOLD_MULTIPLE, false);
+
+            return 'ambiguous';
+        }
+
+        // Unique open amounts may coexist; auto-match only the single exact in-window candidate.
+        if (count($exact) === 1) {
+            return $this->assignAndNotify($tx, $exact[0]);
+        }
+
+        if ($open === []) {
             CryptoLog::warning('crypto.match.no_payment', [
                 'stage' => 'match',
                 'asset' => $tx->asset,
@@ -97,81 +160,21 @@ class CryptoIncomingMatcherService
             return 'skipped';
         }
 
-        $decimals = $tx->asset === CryptoIncomingTransaction::ASSET_BTC ? 8 : 6;
-        $txMinor = $this->toMinor($tx->amount, $decimals);
-
-        if ($txMinor === null || $this->compareMinor($txMinor, '0') <= 0) {
-            return 'skipped';
-        }
-
-        $exact = [];
-        $open = [];
-
-        foreach ($candidates as $payment) {
-            $allocated = $this->allocatedMinor($payment, $decimals);
-            $expected = $this->toMinor((string) $payment->pay_amount, $decimals);
-            if ($expected === null) {
-                continue;
-            }
-
-            $remaining = $this->subMinor($expected, $allocated);
-            if ($this->compareMinor($remaining, '0') <= 0) {
-                continue;
-            }
-
-            $open[] = ['payment' => $payment, 'remaining' => $remaining, 'expected' => $expected];
-
-            if ($this->compareMinor($txMinor, $remaining) === 0) {
-                $exact[] = $payment;
-            }
-        }
-
-        if (count($exact) > 1) {
-            $tx->forceFill([
-                'match_status' => CryptoIncomingTransaction::MATCH_AMBIGUOUS,
-                'match_note' => 'multiple invoices with same remaining amount',
-            ])->save();
-
-            CryptoLog::warning('crypto.match.ambiguous', [
-                'stage' => 'match',
-                'asset' => $tx->asset,
-                'network' => $tx->network,
-                'txid' => $tx->txid,
-                'message' => 'multiple invoices with same remaining amount',
-                'candidates' => count($exact),
-            ]);
+        // Partial and over amounts are never auto-assigned.
+        if (count($open) > 1) {
+            $this->holdForManualReview($tx, CryptoIncomingTransaction::HOLD_MULTIPLE, false);
 
             return 'ambiguous';
         }
 
-        if (count($exact) === 1) {
-            return $this->assignAndNotify($tx, $exact[0]);
-        }
+        $cmp = $this->compareMinor($txMinor, $open[0]['remaining']);
+        $this->holdForManualReview(
+            $tx,
+            $cmp < 0 ? CryptoIncomingTransaction::HOLD_PARTIAL : CryptoIncomingTransaction::HOLD_OVER,
+            false,
+        );
 
-        // Shared-address safety: partial/over only when a single open invoice is in the window.
-        if (count($open) !== 1) {
-            if (count($open) > 1) {
-                $tx->forceFill([
-                    'match_status' => CryptoIncomingTransaction::MATCH_AMBIGUOUS,
-                    'match_note' => 'multiple open invoices; need exact amount',
-                ])->save();
-
-                CryptoLog::warning('crypto.match.ambiguous', [
-                    'stage' => 'match',
-                    'asset' => $tx->asset,
-                    'network' => $tx->network,
-                    'txid' => $tx->txid,
-                    'message' => 'multiple open invoices; need exact amount',
-                    'candidates' => count($open),
-                ]);
-
-                return 'ambiguous';
-            }
-
-            return 'skipped';
-        }
-
-        return $this->assignAndNotify($tx, $open[0]['payment']);
+        return 'ambiguous';
     }
 
     /**
@@ -228,9 +231,123 @@ class CryptoIncomingMatcherService
             ->where('pay_currency', $currency)
             ->where('payment_details->wallet_address', $tx->to_address)
             ->where('created_at', '<=', $occurredAt->copy()->addSeconds(self::CREATED_SKEW_SECONDS))
+            ->where(function ($query) use ($occurredAt) {
+                $query->whereNull('expires_at')
+                    ->orWhere('expires_at', '>=', $occurredAt);
+            })
             ->orderBy('created_at')
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * Invoices whose expires_at is before the TX. These are never auto-assigned.
+     *
+     * @return \Illuminate\Support\Collection<int, OrderPayment>
+     */
+    public function lateCandidatePayments(CryptoIncomingTransaction $tx)
+    {
+        $currency = $tx->asset === CryptoIncomingTransaction::ASSET_BTC ? 'BTC' : 'USDT';
+        $occurredAt = $tx->occurred_at;
+
+        if ($occurredAt === null) {
+            return OrderPayment::query()->whereRaw('1 = 0')->get();
+        }
+
+        return OrderPayment::query()
+            ->where('provider', OrderPayment::PROVIDER_MANUAL_CRYPTO)
+            ->whereIn('status', [
+                OrderPaymentStatus::PENDING,
+                OrderPaymentStatus::UNDERPAID,
+                OrderPaymentStatus::EXPIRED,
+            ])
+            ->where('pay_currency', $currency)
+            ->where('payment_details->wallet_address', $tx->to_address)
+            ->where('created_at', '<=', $occurredAt->copy()->addSeconds(self::CREATED_SKEW_SECONDS))
+            ->whereNotNull('expires_at')
+            ->where('expires_at', '<', $occurredAt)
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+    }
+
+    public function remainingAmountMinor(OrderPayment $payment, int $decimals): ?string
+    {
+        $expected = $this->toMinor((string) $payment->pay_amount, $decimals);
+        if ($expected === null) {
+            return null;
+        }
+
+        $allocated = $this->allocatedMinor($payment, $decimals);
+
+        return $this->subMinor($expected, $allocated);
+    }
+
+    public function amountToMinor(string $amount, int $decimals): ?string
+    {
+        return $this->toMinor($amount, $decimals);
+    }
+
+    public function compareAmountMinor(string $left, string $right): int
+    {
+        return $this->compareMinor($left, $right);
+    }
+
+    private function holdForManualReview(CryptoIncomingTransaction $tx, string $reason, bool $late): void
+    {
+        $tx->forceFill([
+            'match_status' => CryptoIncomingTransaction::MATCH_AMBIGUOUS,
+            'match_note' => $reason,
+            'is_late' => $late,
+            'order_payment_id' => null,
+        ])->save();
+
+        CryptoLog::warning('crypto.match.ambiguous', [
+            'stage' => 'match',
+            'asset' => $tx->asset,
+            'network' => $tx->network,
+            'txid' => $tx->txid,
+            'message' => $reason,
+            'is_late' => $late,
+        ]);
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, OrderPayment>
+     */
+    private function latePaymentsWithRemaining(CryptoIncomingTransaction $tx)
+    {
+        $decimals = $tx->asset === CryptoIncomingTransaction::ASSET_BTC ? 8 : 6;
+
+        return $this->lateCandidatePayments($tx)
+            ->filter(function (OrderPayment $payment) use ($decimals) {
+                $remaining = $this->remainingAmountMinor($payment, $decimals);
+
+                return $remaining !== null && $this->compareMinor($remaining, '0') > 0;
+            })
+            ->values();
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, OrderPayment>
+     */
+    private function exactLatePayments(CryptoIncomingTransaction $tx)
+    {
+        $decimals = $tx->asset === CryptoIncomingTransaction::ASSET_BTC ? 8 : 6;
+        $txMinor = $this->toMinor((string) $tx->amount, $decimals);
+        if ($txMinor === null || $this->compareMinor($txMinor, '0') <= 0) {
+            return collect();
+        }
+
+        return $this->lateCandidatePayments($tx)
+            ->filter(function (OrderPayment $payment) use ($txMinor, $decimals) {
+                $remaining = $this->remainingAmountMinor($payment, $decimals);
+
+                return $remaining !== null
+                    && $this->compareMinor($remaining, '0') > 0
+                    && $this->compareMinor($txMinor, $remaining) === 0;
+            })
+            ->values();
     }
 
     private function allocatedMinor(OrderPayment $payment, int $decimals): string
@@ -274,6 +391,8 @@ class CryptoIncomingMatcherService
             if ($lockedTx === null
                 || $lockedTx->order_payment_id !== null
                 || $lockedTx->match_status !== CryptoIncomingTransaction::MATCH_UNMATCHED
+                || $lockedTx->is_late
+                || $lockedTx->occurred_at === null
             ) {
                 return 'skipped';
             }
@@ -288,6 +407,13 @@ class CryptoIncomingMatcherService
                     OrderPaymentStatus::PENDING,
                     OrderPaymentStatus::UNDERPAID,
                 ], true)
+            ) {
+                return 'skipped';
+            }
+
+            if ($lockedPayment->expires_at !== null
+                && $lockedTx->occurred_at !== null
+                && $lockedTx->occurred_at->gt($lockedPayment->expires_at)
             ) {
                 return 'skipped';
             }
@@ -325,31 +451,25 @@ class CryptoIncomingMatcherService
                 return 'skipped';
             }
 
-            $cmp = $this->compareMinor($txMinor, $remaining);
-            if ($cmp === 0) {
-                $finalStatus = CryptoIncomingTransaction::MATCH_MATCHED;
-                $finalNote = 'exact remaining';
-            } elseif ($cmp < 0) {
-                $finalStatus = CryptoIncomingTransaction::MATCH_PARTIAL;
-                $finalNote = 'partial toward remaining';
-            } else {
-                $finalStatus = CryptoIncomingTransaction::MATCH_OVER;
-                $finalNote = 'over remaining';
+            // Automatic assignment is exact-only. Partial and over amounts stay on manual review.
+            if ($this->compareMinor($txMinor, $remaining) !== 0) {
+                return 'skipped';
             }
 
-            if ($lockedPayment->expires_at !== null
-                && $lockedTx->occurred_at !== null
-                && $lockedTx->occurred_at->gt($lockedPayment->expires_at)
-            ) {
-                $finalStatus = CryptoIncomingTransaction::MATCH_LATE;
-                $finalNote .= '; after expires_at';
+            if ($this->latePaymentsWithRemaining($lockedTx)->isNotEmpty()) {
+                return 'skipped';
             }
+
+            $finalStatus = CryptoIncomingTransaction::MATCH_MATCHED;
+            $finalNote = 'exact remaining';
 
             $lockedTx->forceFill([
                 'match_status' => $finalStatus,
                 'order_payment_id' => $lockedPayment->id,
                 'matched_at' => now(),
                 'match_note' => $finalNote,
+                'match_source' => CryptoIncomingTransaction::MATCH_SOURCE_AUTO,
+                'is_late' => false,
             ])->save();
 
             // Eligible for explicit AML later — does not call GetBlock.

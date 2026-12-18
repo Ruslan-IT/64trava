@@ -246,16 +246,17 @@ class CryptoIncomingMatchTest extends TestCase
         ]);
 
         $matcher = app(CryptoIncomingMatcherService::class);
-        $this->assertSame('partial', $matcher->matchOne($first));
-        $this->assertSame('matched', $matcher->matchOne($second));
+        $this->assertSame('ambiguous', $matcher->matchOne($first));
+        $this->assertSame('ambiguous', $matcher->matchOne($second));
 
         $first->refresh();
         $second->refresh();
 
-        $this->assertSame($payment->id, $first->order_payment_id);
-        $this->assertSame($payment->id, $second->order_payment_id);
-        $this->assertSame(CryptoIncomingTransaction::MATCH_PARTIAL, $first->match_status);
-        $this->assertSame(CryptoIncomingTransaction::MATCH_MATCHED, $second->match_status);
+        $this->assertNull($first->order_payment_id);
+        $this->assertNull($second->order_payment_id);
+        $this->assertSame(CryptoIncomingTransaction::MATCH_AMBIGUOUS, $first->match_status);
+        $this->assertSame(CryptoIncomingTransaction::HOLD_PARTIAL, $first->match_note);
+        $this->assertSame(CryptoIncomingTransaction::MATCH_AMBIGUOUS, $second->match_status);
         $this->assertSame(OrderPaymentStatus::PENDING, $payment->fresh()->status);
     }
 
@@ -287,10 +288,12 @@ class CryptoIncomingMatchTest extends TestCase
             'match_status' => CryptoIncomingTransaction::MATCH_UNMATCHED,
         ]);
 
-        $this->assertSame('late', app(CryptoIncomingMatcherService::class)->matchOne($tx));
+        $this->assertSame('ambiguous', app(CryptoIncomingMatcherService::class)->matchOne($tx));
         $tx->refresh();
-        $this->assertSame(CryptoIncomingTransaction::MATCH_LATE, $tx->match_status);
-        $this->assertSame($payment->id, $tx->order_payment_id);
+        $this->assertSame(CryptoIncomingTransaction::MATCH_AMBIGUOUS, $tx->match_status);
+        $this->assertTrue($tx->is_late);
+        $this->assertSame(CryptoIncomingTransaction::HOLD_LATE, $tx->match_note);
+        $this->assertNull($tx->order_payment_id);
         $this->assertSame(OrderPaymentStatus::PENDING, $payment->fresh()->status);
     }
 
@@ -478,10 +481,11 @@ class CryptoIncomingMatchTest extends TestCase
             'match_status' => CryptoIncomingTransaction::MATCH_UNMATCHED,
         ]);
 
-        $this->assertSame('over', app(CryptoIncomingMatcherService::class)->matchOne($tx));
+        $this->assertSame('ambiguous', app(CryptoIncomingMatcherService::class)->matchOne($tx));
         $tx->refresh();
-        $this->assertSame(CryptoIncomingTransaction::MATCH_OVER, $tx->match_status);
-        $this->assertSame($payment->id, $tx->order_payment_id);
+        $this->assertSame(CryptoIncomingTransaction::MATCH_AMBIGUOUS, $tx->match_status);
+        $this->assertSame(CryptoIncomingTransaction::HOLD_OVER, $tx->match_note);
+        $this->assertNull($tx->order_payment_id);
         $this->assertSame(OrderPaymentStatus::PENDING, $payment->fresh()->status);
     }
 
@@ -527,16 +531,15 @@ class CryptoIncomingMatchTest extends TestCase
         ]);
 
         $matcher = app(CryptoIncomingMatcherService::class);
-        $this->assertSame('partial', $matcher->matchOne($first));
-        // After first 10 of 15, remaining is 5; second 10 must be over, not a second unchecked partial.
-        $this->assertSame('over', $matcher->matchOne($second));
+        $this->assertSame('ambiguous', $matcher->matchOne($first));
+        $this->assertSame('ambiguous', $matcher->matchOne($second));
 
         $first->refresh();
         $second->refresh();
-        $this->assertSame($payment->id, $first->order_payment_id);
-        $this->assertSame($payment->id, $second->order_payment_id);
-        $this->assertSame(CryptoIncomingTransaction::MATCH_PARTIAL, $first->match_status);
-        $this->assertSame(CryptoIncomingTransaction::MATCH_OVER, $second->match_status);
+        $this->assertNull($first->order_payment_id);
+        $this->assertNull($second->order_payment_id);
+        $this->assertSame(CryptoIncomingTransaction::HOLD_PARTIAL, $first->match_note);
+        $this->assertSame(CryptoIncomingTransaction::HOLD_PARTIAL, $second->match_note);
         $this->assertSame(OrderPaymentStatus::PENDING, $payment->fresh()->status);
     }
 
@@ -590,8 +593,10 @@ class CryptoIncomingMatchTest extends TestCase
         ]);
 
         $matcher = app(CryptoIncomingMatcherService::class);
-        $this->assertSame('partial', $matcher->matchOne($a));
-        $this->assertSame('matched', $matcher->matchOne($b));
+        $this->assertSame('ambiguous', $matcher->matchOne($a));
+        $this->assertSame('ambiguous', $matcher->matchOne($b));
+        $this->assertNull($a->fresh()->order_payment_id);
+        $this->assertNull($b->fresh()->order_payment_id);
         $this->assertSame(OrderPaymentStatus::PENDING, $payment->fresh()->status);
     }
 

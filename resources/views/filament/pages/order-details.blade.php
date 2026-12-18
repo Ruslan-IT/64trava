@@ -1326,6 +1326,12 @@
                                             {{ data_get($payment->payment_details, 'wallet_address', '—') }}
                                         </span>
                                     </div>
+                                    <div class="summary-row">
+                                        <span class="summary-label">Счёт действует до</span>
+                                        <span class="summary-value">
+                                            {{ $payment->expires_at?->format('d.m.Y H:i') ?: '—' }}
+                                        </span>
+                                    </div>
                                 @else
                                     <div class="summary-row">
                                         <span class="summary-label">Чек загружен</span>
@@ -1446,6 +1452,53 @@
                                             </div>
                                         @endif
                                     @endif
+
+                                    @php
+                                        $unresolvedIncoming = $this->unresolvedCryptoIncoming;
+                                    @endphp
+                                    @if($unresolvedIncoming->isNotEmpty())
+                                        <div class="payment-empty-note" style="margin-top:0.75rem;border-left:3px solid #c2410c;padding-left:0.75rem;">
+                                            Есть несопоставленные входящие транзакции. Заказ вручную не выбирается автоматически.
+                                        </div>
+                                        @foreach($unresolvedIncoming as $unresolvedTx)
+                                            <div class="summary-list" style="margin-top:0.75rem;">
+                                                <div class="summary-row">
+                                                    <span class="summary-label">TXID</span>
+                                                    <span class="summary-value" style="word-break:break-all;">{{ $unresolvedTx->txid }}</span>
+                                                </div>
+                                                <div class="summary-row">
+                                                    <span class="summary-label">Сумма / Match</span>
+                                                    <span class="summary-value">
+                                                        {{ $unresolvedTx->amount }} {{ $unresolvedTx->assetLabel() }}
+                                                        · {{ $unresolvedTx->matchStatusLabel() }}
+                                                        @if($unresolvedTx->needsManualResolution())
+                                                            · {{ $unresolvedTx->holdReasonLabel() }}
+                                                        @endif
+                                                        @if($unresolvedTx->occurred_at)
+                                                            · {{ $unresolvedTx->occurred_at->format('d.m.Y H:i') }}
+                                                        @endif
+                                                    </span>
+                                                </div>
+                                                <div class="summary-row">
+                                                    <span class="summary-label">Адрес</span>
+                                                    <span class="summary-value" style="word-break:break-all;">{{ $unresolvedTx->to_address }}</span>
+                                                </div>
+                                                <div class="summary-row">
+                                                    <span class="summary-label">Подтверждения</span>
+                                                    <span class="summary-value">{{ $unresolvedTx->confirmations ?? 0 }}</span>
+                                                </div>
+                                                <div class="summary-row">
+                                                    <span class="summary-label">Ручное решение</span>
+                                                    <span class="summary-value">
+                                                        <a href="{{ $this->cryptoIncomingViewUrl($unresolvedTx) }}">
+                                                            Открыть TX и выбрать заказ
+                                                        </a>
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        @endforeach
+                                    @endif
+
                                     @php
                                         try {
                                             $amlUsageLabel = app(\App\Services\CryptoAmlCheckService::class)->usageSnapshot()['label'] ?? null;

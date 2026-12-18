@@ -2,9 +2,11 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Resources\CryptoIncomingTransactions\CryptoIncomingTransactionResource;
 use App\Models\CryptoIncomingTransaction;
 use App\Models\OrderPayment;
 use App\Services\CryptoAmlCheckService;
+use App\Services\CryptoIncomingManualMatchService;
 use App\Services\OrderExcelService;
 use App\Services\OrderPaymentActionService;
 use App\Support\CryptoAmlStatus;
@@ -59,6 +61,47 @@ class OrderDetails extends Page
     public function getCryptoIncomingProperty(): ?CryptoIncomingTransaction
     {
         return $this->orderPayment?->primaryCryptoIncoming();
+    }
+
+    /**
+     * Unassigned incoming TX that can be resolved manually for this invoice.
+     *
+     * @return \Illuminate\Support\Collection<int, CryptoIncomingTransaction>
+     */
+    public function getUnresolvedCryptoIncomingProperty()
+    {
+        $payment = $this->orderPayment;
+        if (! $payment || ! $payment->isManualCrypto() || $payment->primaryCryptoIncoming()?->isAssigned()) {
+            return collect();
+        }
+
+        $address = trim((string) data_get($payment->payment_details, 'wallet_address', ''));
+        $asset = strtoupper((string) $payment->pay_currency) === 'BTC' ? 'btc' : 'usdt';
+
+        if ($address === '') {
+            return collect();
+        }
+
+        $matcher = app(CryptoIncomingManualMatchService::class);
+
+        return CryptoIncomingTransaction::query()
+            ->whereNull('order_payment_id')
+            ->whereIn('match_status', [
+                CryptoIncomingTransaction::MATCH_UNMATCHED,
+                CryptoIncomingTransaction::MATCH_AMBIGUOUS,
+            ])
+            ->where('asset', $asset)
+            ->where('to_address', $address)
+            ->orderByDesc('id')
+            ->get()
+            ->filter(fn (CryptoIncomingTransaction $tx): bool => $tx->needsManualResolution()
+                && $matcher->candidates($tx)->contains('id', $payment->id))
+            ->values();
+    }
+
+    public function cryptoIncomingViewUrl(CryptoIncomingTransaction $tx): string
+    {
+        return CryptoIncomingTransactionResource::getUrl('view', ['record' => $tx]);
     }
 
     public function confirmPayment(OrderPaymentActionService $service): void

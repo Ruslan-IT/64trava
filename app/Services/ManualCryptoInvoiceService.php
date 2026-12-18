@@ -4,7 +4,10 @@ namespace App\Services;
 
 use App\Models\CheckoutPaymentMethod;
 use App\Models\OrderPayment;
+use App\Support\CryptoAmount;
 use App\Support\CryptoLog;
+use App\Support\OrderPaymentStatus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -12,6 +15,8 @@ use Throwable;
 
 class ManualCryptoInvoiceService
 {
+    public const INVOICE_TTL_MINUTES = 60;
+
     public function __construct(
         private readonly CryptoWalletSettingsService $wallets,
         private readonly ExchangeRateService $exchangeRates,
@@ -81,12 +86,7 @@ class ManualCryptoInvoiceService
                 $invoice = $this->buildBtcInvoice($settings, $fx, $amountRub);
             }
 
-            $created = OrderPayment::createManualCryptoPending(
-                orderNumber: $orderNumber,
-                amountRub: $amountRub,
-                method: $method,
-                invoice: $invoice,
-            );
+            $created = $this->persistUniqueInvoice($orderNumber, $amountRub, $asset, $method, $invoice);
 
             CryptoLog::info('crypto.invoice.created', [
                 'stage' => 'invoice',
@@ -206,6 +206,7 @@ class ManualCryptoInvoiceService
             'wallet_address' => $settings['usdt_address'],
             'pay_currency' => 'USDT',
             'pay_amount' => $payAmount,
+            'base_pay_amount' => $payAmount,
             'amount_usd' => (float) $payAmount,
             'fx_rate' => (float) $fx['rate'],
             'fx_base_rate' => (float) $fx['base_rate'],
@@ -245,6 +246,7 @@ class ManualCryptoInvoiceService
             'wallet_address' => $settings['btc_address'],
             'pay_currency' => 'BTC',
             'pay_amount' => $payAmount,
+            'base_pay_amount' => $payAmount,
             'amount_usd' => round($usdExact, 2),
             'fx_rate' => (float) $fx['rate'],
             'fx_base_rate' => (float) $fx['base_rate'],
@@ -254,5 +256,87 @@ class ManualCryptoInvoiceService
             'fx_mode' => $fx['mode'] ?? null,
             'btc_usd_rate' => $btcUsdRate,
         ];
+    }
+
+    /**
+     * Serialize invoice creation for one asset+address, then persist a unique open amount.
+     *
+     * @param  array<string, mixed>  $invoice
+     * @return array{token: string, payment: OrderPayment}
+     */
+    private function persistUniqueInvoice(
+        string $orderNumber,
+        float $amountRub,
+        string $asset,
+        CheckoutPaymentMethod $method,
+        array $invoice,
+    ): array {
+        $address = trim((string) ($invoice['wallet_address'] ?? ''));
+        $lockName = 'ci_'.substr(sha1($asset.'|'.$address), 0, 40);
+        $locked = DB::selectOne('SELECT GET_LOCK(?, 15) AS acquired', [$lockName]);
+
+        if ((int) ($locked->acquired ?? 0) !== 1) {
+            throw new RuntimeException('Не удалось зарезервировать уникальную сумму криптосчёта. Повторите оформление.');
+        }
+
+        try {
+            return DB::transaction(function () use ($orderNumber, $amountRub, $asset, $method, $invoice, $address) {
+                $decimals = CryptoAmount::invoiceDecimals($asset);
+                $baseAmount = CryptoAmount::normalize((string) $invoice['pay_amount'], $decimals);
+
+                if ($baseAmount === null) {
+                    throw new RuntimeException('Некорректная сумма криптосчёта.');
+                }
+
+                $uniqueAmount = $this->nextFreePayAmount($asset, $address, $baseAmount, $decimals);
+                $invoice['base_pay_amount'] = $baseAmount;
+                $invoice['pay_amount'] = $uniqueAmount;
+                $invoice['expires_at'] = now()->addMinutes(self::INVOICE_TTL_MINUTES);
+
+                return OrderPayment::createManualCryptoPending(
+                    orderNumber: $orderNumber,
+                    amountRub: $amountRub,
+                    method: $method,
+                    invoice: $invoice,
+                );
+            });
+        } finally {
+            DB::select('SELECT RELEASE_LOCK(?)', [$lockName]);
+        }
+    }
+
+    private function nextFreePayAmount(string $asset, string $address, string $baseAmount, int $decimals): string
+    {
+        $currency = $asset === CryptoWalletSettingsService::ASSET_BTC ? 'BTC' : 'USDT';
+        $occupied = [];
+
+        $openAmounts = OrderPayment::query()
+            ->where('provider', OrderPayment::PROVIDER_MANUAL_CRYPTO)
+            ->whereIn('status', [
+                OrderPaymentStatus::PENDING,
+                OrderPaymentStatus::UNDERPAID,
+            ])
+            ->where('pay_currency', $currency)
+            ->where('payment_details->wallet_address', $address)
+            ->lockForUpdate()
+            ->pluck('pay_amount');
+
+        foreach ($openAmounts as $amount) {
+            $normalized = CryptoAmount::normalize((string) $amount, $decimals);
+            if ($normalized !== null) {
+                $occupied[$normalized] = true;
+            }
+        }
+
+        $candidate = $baseAmount;
+        for ($i = 0; $i < 10000; $i++) {
+            if (! isset($occupied[$candidate])) {
+                return $candidate;
+            }
+
+            $candidate = CryptoAmount::addSteps($candidate, $decimals, 1);
+        }
+
+        throw new RuntimeException('Не удалось подобрать свободную сумму криптосчёта.');
     }
 }

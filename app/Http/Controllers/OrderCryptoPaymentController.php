@@ -43,6 +43,7 @@ class OrderCryptoPaymentController extends Controller
             'status_label' => $payment->statusLabel(),
             'is_paid' => $payment->status === OrderPaymentStatus::PAID,
             'is_rejected' => $payment->status === OrderPaymentStatus::REJECTED,
+            'is_expired' => $payment->status === OrderPaymentStatus::EXPIRED,
             'rejection_reason' => $payment->rejection_reason,
         ]);
     }
