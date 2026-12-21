@@ -4538,6 +4538,35 @@ nav.products-pagination .pagination-button:focus-visible {
     transform: rotate(-40deg);
 }
 
+.filter-group-header:has(> span.filter-arrow) {
+    position: relative;
+}
+
+.filter-group-header:has(> span.filter-arrow)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: -7px;
+    z-index: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background-color: transparent;
+    transform: translateY(-50%);
+    pointer-events: none;
+    transition: background-color 0.2s ease;
+}
+
+span.filter-arrow {
+    z-index: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .filter-group-header:has(> span.filter-arrow:hover)::after {
+        background-color: #ececec;
+    }
+}
+
 .filter-percent-values {
     display: flex;
     gap: 20px;
