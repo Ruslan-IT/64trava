@@ -25,7 +25,7 @@ class CryptoAmlStatus
     /** Shop decision: GetBlock Low (0–24) — still requires manager confirmation. */
     public const CLEAN = 'clean';
 
-    /** Shop decision: GetBlock Medium (25–49) — elevated attention, not "safe". */
+    /** Shop decision: manager review is required. This status is not itself a GetBlock Medium band. */
     public const REVIEW = 'review';
 
     /** Shop decision: GetBlock High / Very high (50–100). */
@@ -85,7 +85,7 @@ class CryptoAmlStatus
     {
         return match ($status) {
             self::CLEAN => 'Низкий riskScore GetBlock не означает, что перевод безопасен. Подтверждение оплаты остаётся за менеджером.',
-            self::REVIEW => 'Средний риск (Medium). Перед подтверждением изучите детали GetBlock.',
+            self::REVIEW => self::reviewWarning(),
             self::SUSPICIOUS => 'Высокий риск. Подтверждайте только после ручной проверки.',
             self::ERROR => 'AML-проверка не удалась. Ошибка API не считается безопасным результатом.',
             self::UNKNOWN => 'Ответ GetBlock без usable riskScore. Не считайте транзакцию безопасной.',
@@ -93,5 +93,14 @@ class CryptoAmlStatus
             self::CHECKING => 'AML-проверка уже выполняется. Дождитесь результата.',
             default => null,
         };
+    }
+
+    private static function reviewWarning(): string
+    {
+        if (! (bool) config('services.getblock_net_aml.score_scale_confirmed', false)) {
+            return 'Оценка GetBlock получена. Внутренний статус REVIEW установлен из-за неподтверждённой шкалы риска. Перед подтверждением изучите отчёт. Окончательное решение остаётся за менеджером.';
+        }
+
+        return 'Внутренний статус REVIEW. Перед подтверждением изучите отчёт GetBlock. Окончательное решение остаётся за менеджером.';
     }
 }

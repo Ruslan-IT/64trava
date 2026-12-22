@@ -32,22 +32,31 @@
                     }
                     $fiat = data_get($report, 'report.fiat');
                     $fiatCode = data_get($report, 'report.fiat_code_effective');
-                    $counterparty = $report['counterparty'] ?? null;
                     $jsonId = 'aml-json-'.$check->id;
                 @endphp
 
                 <details @if($index === 0) open @endif style="margin-top: {{ $index === 0 ? '0' : '12px' }};">
                     <summary style="cursor:pointer;font-weight:600;">
                         Проверка #{{ $check->id }}
-                        · {{ CryptoAmlStatus::label($check->status) }}
+                        · API {{ $check->apiStatusLabel() }}
+                        · GetBlock {{ $check->riskAssessmentLabel() }}
+                        · магазин {{ CryptoAmlStatus::label($check->status) }}
                         · {{ $check->checked_at?->format('d.m.Y H:i') ?: ($check->created_at?->format('d.m.Y H:i') ?: 'Нет данных') }}
                         · {{ $check->report_id ?: 'Нет данных' }}
                     </summary>
 
                     <div class="aml-report-grid" style="margin-top:12px;">
                         <div class="aml-report-item">
-                            <span class="aml-report-label">Статус проверки</span>
-                            <span class="aml-report-value">{{ GetBlockAmlReport::display($report['status'] ?? $check->status) }}</span>
+                            <span class="aml-report-label">Статус API GetBlock</span>
+                            <span class="aml-report-value">{{ $check->apiStatusLabel() }}</span>
+                        </div>
+                        <div class="aml-report-item">
+                            <span class="aml-report-label">Оценка риска GetBlock</span>
+                            <span class="aml-report-value">{{ $check->riskAssessmentLabel() }}</span>
+                        </div>
+                        <div class="aml-report-item">
+                            <span class="aml-report-label">Внутренний статус магазина</span>
+                            <span class="aml-report-value">{{ CryptoAmlStatus::label($check->status) }}</span>
                         </div>
                         <div class="aml-report-item">
                             <span class="aml-report-label">Провайдер аналитики</span>
@@ -62,8 +71,12 @@
                             <span class="aml-report-value">{{ GetBlockAmlReport::display($riskRaw) }}</span>
                         </div>
                         <div class="aml-report-item">
-                            <span class="aml-report-label">Валюта</span>
-                            <span class="aml-report-value">{{ GetBlockAmlReport::display($report['currency'] ?? null) }}</span>
+                            <span class="aml-report-label">Актив и сеть</span>
+                            <span class="aml-report-value">{{ $check->requestedAssetNetworkLabel($incoming) }}</span>
+                        </div>
+                        <div class="aml-report-item">
+                            <span class="aml-report-label">Код GetBlock</span>
+                            <span class="aml-report-value">{{ $check->providerCurrencyLabel() }}</span>
                         </div>
                         <div class="aml-report-item">
                             <span class="aml-report-label">Сумма в криптовалюте</span>
@@ -89,7 +102,11 @@
                         </div>
                         <div class="aml-report-item">
                             <span class="aml-report-label">Контрагент</span>
-                            <span class="aml-report-value">{{ GetBlockAmlReport::display($counterparty) }}</span>
+                            <span class="aml-report-value">{{ $check->counterpartyNameLabel() }}</span>
+                        </div>
+                        <div class="aml-report-item">
+                            <span class="aml-report-label">Тип контрагента</span>
+                            <span class="aml-report-value">{{ $check->counterpartyTypeLabel() }}</span>
                         </div>
                         <div class="aml-report-item">
                             <span class="aml-report-label">Дата проверки</span>

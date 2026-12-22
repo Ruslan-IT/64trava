@@ -177,7 +177,15 @@
                                             <span class="summary-value">{{ $cryptoIncoming->matchStatusLabel() }}</span>
                                         </div>
                                         <div class="summary-row">
-                                            <span class="summary-label">AML статус</span>
+                                            <span class="summary-label">Статус API GetBlock</span>
+                                            <span class="summary-value">{{ $amlCheck?->apiStatusLabel() ?? 'Нет данных' }}</span>
+                                        </div>
+                                        <div class="summary-row">
+                                            <span class="summary-label">Оценка риска GetBlock</span>
+                                            <span class="summary-value">{{ $amlCheck?->riskAssessmentLabel() ?? 'Нет данных' }}</span>
+                                        </div>
+                                        <div class="summary-row">
+                                            <span class="summary-label">Внутренний статус магазина</span>
                                             <span class="summary-value">{{ $cryptoIncoming->amlStatusLabel() }}</span>
                                         </div>
                                         <div class="summary-row">
@@ -187,11 +195,20 @@
                                             </span>
                                         </div>
                                         <div class="summary-row">
-                                            <span class="summary-label">Provider category</span>
+                                            <span class="summary-label">Контрагент</span>
+                                            <span class="summary-value">{{ $amlCheck?->counterpartyNameLabel() ?? 'Нет данных' }}</span>
+                                        </div>
+                                        <div class="summary-row">
+                                            <span class="summary-label">Тип контрагента</span>
+                                            <span class="summary-value">{{ $amlCheck?->counterpartyTypeLabel() ?? 'Нет данных' }}</span>
+                                        </div>
+                                        <div class="summary-row">
+                                            <span class="summary-label">Risk band GetBlock</span>
                                             <span class="summary-value">
-                                                {{ $cryptoIncoming->aml_provider_category ?: '—' }}
                                                 @if($cryptoIncoming->aml_provider_category)
-                                                    ({{ $cryptoIncoming->providerCategoryLabel() }})
+                                                    {{ $cryptoIncoming->aml_provider_category }} ({{ $cryptoIncoming->providerCategoryLabel() }})
+                                                @else
+                                                    Нет данных
                                                 @endif
                                             </span>
                                         </div>

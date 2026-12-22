@@ -72,4 +72,48 @@ class CryptoAmlCheck extends Model
     {
         return GetBlockAmlReport::link(is_array($this->response_payload) ? $this->response_payload : null, 'shareLink');
     }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function payload(): ?array
+    {
+        return is_array($this->response_payload) ? $this->response_payload : null;
+    }
+
+    public function apiStatusLabel(): string
+    {
+        return GetBlockAmlReport::display(GetBlockAmlReport::apiStatus($this->payload()));
+    }
+
+    public function riskAssessmentLabel(): string
+    {
+        return GetBlockAmlReport::riskAssessmentLabel($this->rawRiskScore());
+    }
+
+    public function counterpartyNameLabel(): string
+    {
+        return GetBlockAmlReport::display(GetBlockAmlReport::counterpartyName($this->payload()));
+    }
+
+    public function counterpartyTypeLabel(): string
+    {
+        return GetBlockAmlReport::counterpartyTypeLabel($this->payload());
+    }
+
+    public function requestedAssetNetworkLabel(?CryptoIncomingTransaction $incoming = null): string
+    {
+        $incoming ??= $this->incomingTransaction;
+
+        return GetBlockAmlReport::requestedAssetNetworkLabel(
+            is_array($this->request_context) ? $this->request_context : null,
+            $this->asset ?: $incoming?->asset,
+            $this->network ?: $incoming?->network,
+        );
+    }
+
+    public function providerCurrencyLabel(): string
+    {
+        return GetBlockAmlReport::display(GetBlockAmlReport::providerCurrency($this->payload()));
+    }
 }

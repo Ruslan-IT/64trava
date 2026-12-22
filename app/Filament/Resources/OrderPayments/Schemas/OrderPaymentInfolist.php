@@ -141,8 +141,16 @@ class OrderPaymentInfolist
                         ->label('Статус сопоставления')
                         ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->matchStatusLabel() ?? 'не сопоставлена'),
 
+                    TextEntry::make('crypto_aml_api_status')
+                        ->label('Статус API GetBlock')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->latestAmlCheck?->apiStatusLabel() ?? 'Нет данных'),
+
+                    TextEntry::make('crypto_aml_risk_assessment')
+                        ->label('Оценка риска GetBlock')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->latestAmlCheck?->riskAssessmentLabel() ?? 'Нет данных'),
+
                     TextEntry::make('crypto_aml_status')
-                        ->label('Статус AML')
+                        ->label('Внутренний статус магазина')
                         ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()
                             ? CryptoAmlStatus::label($record->primaryCryptoIncoming()->aml_status)
                             : CryptoAmlStatus::label(CryptoAmlStatus::NONE)),
@@ -156,12 +164,20 @@ class OrderPaymentInfolist
                             return $raw !== null && $raw !== '' ? (string) $raw : '—';
                         }),
 
+                    TextEntry::make('crypto_counterparty')
+                        ->label('Контрагент')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->latestAmlCheck?->counterpartyNameLabel() ?? 'Нет данных'),
+
+                    TextEntry::make('crypto_counterparty_type')
+                        ->label('Тип контрагента')
+                        ->state(fn (OrderPayment $record): string => $record->primaryCryptoIncoming()?->latestAmlCheck?->counterpartyTypeLabel() ?? 'Нет данных'),
+
                     TextEntry::make('crypto_provider_category')
-                        ->label('Provider category')
+                        ->label('Risk band GetBlock')
                         ->state(function (OrderPayment $record): string {
                             $tx = $record->primaryCryptoIncoming();
                             if (! $tx || ! filled($tx->aml_provider_category)) {
-                                return '—';
+                                return 'Нет данных';
                             }
 
                             return $tx->aml_provider_category.' ('.$tx->providerCategoryLabel().')';

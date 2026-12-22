@@ -248,6 +248,11 @@ class CryptoIncomingTransaction extends Model
             $lines[] = 'riskScore: '.$this->aml_risk_score;
         }
 
+        if ($this->latestAmlCheck) {
+            $lines[] = 'GetBlock: '.$this->latestAmlCheck->riskAssessmentLabel();
+            $lines[] = 'API: '.$this->latestAmlCheck->apiStatusLabel();
+        }
+
         if (filled($this->aml_provider_category)) {
             $lines[] = 'category: '.$this->aml_provider_category.' ('.$this->providerCategoryLabel().')';
         }

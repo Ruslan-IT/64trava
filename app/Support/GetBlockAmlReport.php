@@ -178,6 +178,159 @@ class GetBlockAmlReport
         return is_string($value) && $value !== '' ? $value : null;
     }
 
+    /**
+     * @param  array<string, mixed>|null  $payload
+     */
+    public static function apiStatus(?array $payload): ?string
+    {
+        $status = self::check($payload)['status'] ?? null;
+
+        return is_string($status) && $status !== '' ? $status : null;
+    }
+
+    /**
+     * Technical currency code returned by GetBlock. This is not the payment asset.
+     *
+     * @param  array<string, mixed>|null  $payload
+     */
+    public static function providerCurrency(?array $payload): ?string
+    {
+        $currency = self::check($payload)['currency'] ?? null;
+
+        return is_string($currency) && $currency !== '' ? $currency : null;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $payload
+     */
+    public static function counterpartyName(?array $payload): ?string
+    {
+        $counterparty = self::check($payload)['counterparty'] ?? null;
+        if (is_string($counterparty) && trim($counterparty) !== '') {
+            return trim($counterparty);
+        }
+        if (! is_array($counterparty)) {
+            return null;
+        }
+
+        foreach (['name', 'id', 'slug'] as $key) {
+            $value = $counterparty[$key] ?? null;
+            if (is_string($value) && trim($value) !== '') {
+                return trim($value);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $payload
+     */
+    public static function counterpartyType(?array $payload): ?string
+    {
+        $counterparty = self::check($payload)['counterparty'] ?? null;
+        if (! is_array($counterparty)) {
+            return null;
+        }
+
+        $type = $counterparty['type'] ?? null;
+
+        return is_string($type) && trim($type) !== '' ? trim($type) : null;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $payload
+     */
+    public static function counterpartyTypeLabel(?array $payload): string
+    {
+        $type = self::counterpartyType($payload);
+        if ($type === null) {
+            return self::NO_DATA;
+        }
+
+        return self::signalCatalog()[$type]['title'] ?? $type;
+    }
+
+    /**
+     * Payment asset and network for the saved check. Never substitutes the GetBlock chain code.
+     *
+     * @param  array<string, mixed>|null  $requestContext
+     */
+    public static function requestedAssetNetworkLabel(?array $requestContext, ?string $asset = null, ?string $network = null): string
+    {
+        $currency = is_array($requestContext) ? ($requestContext['currency'] ?? null) : null;
+        $currency = is_string($currency) ? strtoupper(trim($currency)) : '';
+
+        $fromRequest = match ($currency) {
+            'USDT_TRC20', 'USDTTRC20' => 'USDT (TRON TRC-20)',
+            'BTC' => 'BTC (Bitcoin)',
+            default => null,
+        };
+        if ($fromRequest !== null) {
+            return $fromRequest;
+        }
+
+        $asset = strtolower(trim((string) $asset));
+        if ($asset === 'usdt') {
+            return 'USDT (TRON TRC-20)';
+        }
+        if ($asset === 'btc') {
+            return 'BTC (Bitcoin)';
+        }
+
+        return self::NO_DATA;
+    }
+
+    /**
+     * Display GetBlock score and band only when the band is unambiguous.
+     * Score 0 is Low on both a 0–1 and a 0–100 scale. Values above 1 cannot be a 0–1 fraction.
+     */
+    public static function riskAssessmentLabel(mixed $score): string
+    {
+        if (! is_numeric($score)) {
+            return self::NO_DATA;
+        }
+
+        $number = $score + 0;
+        $shown = self::formatScore($number);
+        if (! self::riskBandIsReliable($number)) {
+            return $shown;
+        }
+
+        $rounded = (int) round((float) $number);
+        if ($rounded < 0 || $rounded > 100) {
+            return $shown;
+        }
+
+        return GetBlockRiskBand::label(GetBlockRiskBand::fromScore($rounded)).' ('.$shown.')';
+    }
+
+    public static function riskBandIsReliable(int|float $score): bool
+    {
+        if ($score < 0 || $score > 100) {
+            return false;
+        }
+
+        if ((float) $score === 0.0) {
+            return true;
+        }
+
+        if ((bool) config('services.getblock_net_aml.score_scale_confirmed', false)) {
+            return true;
+        }
+
+        return (float) $score > 1.0;
+    }
+
+    private static function formatScore(int|float $score): string
+    {
+        if (abs((float) $score - round((float) $score)) < 0.00001) {
+            return (string) (int) round((float) $score);
+        }
+
+        return rtrim(rtrim(sprintf('%.8F', (float) $score), '0'), '.');
+    }
+
     private static function signalTone(mixed $value, string $meaning): string
     {
         if ($value === null || $value === '') {
