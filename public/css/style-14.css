@@ -10870,6 +10870,22 @@ height: 48px;
     font-size: 16px;
 }
 
+@media (max-width: 1600px) {
+    .product-order-block-right {
+        margin: -0 0 50px 0px;
+        top: 0;
+    }
+    .product-pack-list {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .product-detail-features {
+        display: flex;
+        flex-direction: column;
+    }
+}
+
 
 @media (max-width: 768px) {
     .product-pack-list {
