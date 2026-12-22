@@ -116,6 +116,8 @@ class ExcelProductImportService
             $this->warnUnmapped($result, $excelRow, $cells, $headers, 'Fas Q');
             $this->warnUnmapped($result, $excelRow, $cells, $headers, 'Dis1');
             $this->warnUnmapped($result, $excelRow, $cells, $headers, 'Dis2');
+            $this->warnUnmapped($result, $excelRow, $cells, $headers, 'Dis3');
+            $this->warnUnmapped($result, $excelRow, $cells, $headers, 'Dis4');
 
             $brandName = $this->resolveBrand($cells, $headers, $fallbackBrand);
 
@@ -388,7 +390,7 @@ class ExcelProductImportService
     {
         $variants = [];
 
-        foreach ([1, 2] as $index) {
+        foreach ([1, 2, 3, 4] as $index) {
             $package = $this->cell($cells, $headers, 'Fas'.$index);
             $sku = $this->text($this->cell($cells, $headers, 'Art'.$index));
             $price = $this->cell($cells, $headers, 'Price'.$index);
@@ -439,7 +441,7 @@ class ExcelProductImportService
 
     private function listedPrice(array $cells, array $headers): int|float|null
     {
-        foreach ([1, 2] as $index) {
+        foreach ([1, 2, 3, 4] as $index) {
             $price = $this->cell($cells, $headers, 'Price'.$index);
 
             if (is_numeric($price)) {

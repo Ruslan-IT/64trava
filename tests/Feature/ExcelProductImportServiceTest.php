@@ -1452,6 +1452,169 @@ class ExcelProductImportServiceTest extends TestCase
         $this->assertSame(1, ProductVariant::query()->where('sku', $sharedSku)->count());
     }
 
+    public function test_two_pack_excel_keeps_the_existing_variants(): void
+    {
+        $this->importSheet([$this->headers(), $this->sampleRow()]);
+
+        $variants = ProductVariant::query()->orderBy('package_size')->get();
+
+        $this->assertCount(2, $variants);
+        $this->assertSame(['ART-3', 'ART-5'], $variants->pluck('sku')->all());
+        $this->assertSame([3, 5], $variants->pluck('package_size')->all());
+        $this->assertSame(['1500.00', '2200.00'], $variants->pluck('price')->all());
+        $this->assertNull($variants[0]->old_price);
+        $this->assertNull($variants[1]->old_price);
+    }
+
+    public function test_three_pack_excel_saves_the_third_variant(): void
+    {
+        [$headers, $row] = $this->packRow([
+            'Art3' => 'ART-50',
+            'Fas3' => 50,
+            'Price3' => 10200,
+        ]);
+
+        $result = $this->importSheet([$headers, $row]);
+        $variants = ProductVariant::query()->orderBy('package_size')->get();
+
+        $this->assertSame([], $result['errors']);
+        $this->assertCount(3, $variants);
+        $this->assertSame('ART-50', $variants[2]->sku);
+        $this->assertSame(50, $variants[2]->package_size);
+        $this->assertSame('10200.00', $variants[2]->price);
+        $this->assertNull($variants[2]->old_price);
+        $this->assertFalse(collect($result['warnings'])->contains(fn ($warning) => $warning['field'] === 'Dis3'));
+    }
+
+    public function test_four_pack_excel_saves_every_variant_and_shows_them_on_the_product_page(): void
+    {
+        [$headers, $row] = $this->packRow([
+            'Art3' => 'ART-50',
+            'Fas3' => 50,
+            'Price3' => 10200,
+            'Art4' => 'ART-100',
+            'Fas4' => 100,
+            'Price4' => 18700,
+            'Dis4' => 17000,
+        ]);
+
+        $result = $this->importSheet([$headers, $row]);
+        $product = Product::query()->first();
+        $variants = $product->variants()->orderBy('package_size')->get();
+
+        $this->assertSame([], $result['errors']);
+        $this->assertCount(4, $variants);
+        $this->assertSame(['ART-3', 'ART-5', 'ART-50', 'ART-100'], $variants->pluck('sku')->all());
+        $this->assertSame([3, 5, 50, 100], $variants->pluck('package_size')->all());
+        $this->assertSame(['1500.00', '2200.00', '10200.00', '18700.00'], $variants->pluck('price')->all());
+        $this->assertSame('18700.00', $variants[3]->price);
+        $this->assertNull($variants[3]->old_price);
+        $this->assertTrue(collect($result['warnings'])->contains(fn ($warning) => $warning['field'] === 'Dis4'));
+        $this->assertFalse(collect($result['warnings'])->contains(fn ($warning) => $warning['field'] === 'Dis3'));
+
+        $page = $this->get(route('product.show', $product->slug));
+        $page->assertOk();
+        $page->assertSee('10200р');
+        $page->assertSee('18700р');
+        $page->assertSee('+50');
+        $page->assertSee('+100');
+    }
+
+    public function test_empty_third_and_fourth_packs_do_not_create_variants(): void
+    {
+        [$headers, $row] = $this->packRow([
+            'Art3' => '',
+            'Fas3' => '',
+            'Price3' => '',
+            'Dis3' => '',
+            'Art4' => '',
+            'Fas4' => '',
+            'Price4' => '',
+            'Dis4' => '',
+        ]);
+
+        $result = $this->importSheet([$headers, $row]);
+
+        $this->assertSame([], $result['errors']);
+        $this->assertSame(2, ProductVariant::query()->count());
+        $this->assertFalse(collect($result['warnings'])->contains(
+            fn ($warning) => str_contains($warning['message'], 'вариант 3 не создан')
+                || str_contains($warning['message'], 'вариант 4 не создан')
+        ));
+    }
+
+    public function test_listed_price_uses_the_third_pack_when_earlier_prices_are_missing(): void
+    {
+        [$headers, $row] = $this->packRow([
+            'Art1' => '',
+            'Fas1' => '',
+            'Price1' => '',
+            'Dis1' => '',
+            'Art2' => '',
+            'Fas2' => '',
+            'Price2' => '',
+            'Dis2' => '',
+            'Price3' => 10200,
+        ]);
+
+        $result = $this->importSheet([$headers, $row]);
+        $product = Product::query()->where('name', 'like', 'Acapulco Gold%')->first();
+
+        $this->assertSame([], $result['errors']);
+        $this->assertSame('10200.00', $product->price);
+        $this->assertSame(0, $product->variants()->count());
+    }
+
+    public function test_listed_price_uses_the_fourth_pack_when_earlier_prices_are_missing(): void
+    {
+        [$headers, $row] = $this->packRow([
+            'Art1' => '',
+            'Fas1' => '',
+            'Price1' => '',
+            'Dis1' => '',
+            'Art2' => '',
+            'Fas2' => '',
+            'Price2' => '',
+            'Dis2' => '',
+            'Price4' => 18700,
+        ]);
+
+        $result = $this->importSheet([$headers, $row]);
+        $product = Product::query()->where('name', 'like', 'Acapulco Gold%')->first();
+
+        $this->assertSame([], $result['errors']);
+        $this->assertSame('18700.00', $product->price);
+        $this->assertSame(0, $product->variants()->count());
+    }
+
+    public function test_reimport_of_four_packs_does_not_duplicate_variants(): void
+    {
+        [$headers, $row] = $this->packRow([
+            'Art3' => 'ART-50',
+            'Fas3' => 50,
+            'Price3' => 10200,
+            'Art4' => 'ART-100',
+            'Fas4' => 100,
+            'Price4' => 18700,
+        ]);
+
+        $first = $this->importSheet([$headers, $row]);
+        $ids = ProductVariant::query()->orderBy('package_size')->pluck('id')->all();
+
+        $row[array_search('Price4', $headers, true)] = 17900;
+        $second = $this->importSheet([$headers, $row]);
+        $variants = ProductVariant::query()->orderBy('package_size')->get();
+
+        $this->assertSame(1, $first['imported']);
+        $this->assertSame(1, $second['updated']);
+        $this->assertSame([], $second['errors']);
+        $this->assertSame(1, Product::query()->count());
+        $this->assertCount(4, $variants);
+        $this->assertSame($ids, $variants->pluck('id')->all());
+        $this->assertSame('17900.00', $variants[3]->price);
+        $this->assertSame('ART-100', $variants[3]->sku);
+    }
+
     private function importSheet(array $rows): array
     {
         return app(ExcelProductImportService::class)->import($this->workbook($rows), "Barney's Farm");
@@ -1491,6 +1654,22 @@ class ExcelProductImportServiceTest extends TestCase
         (new Xlsx($spreadsheet))->save($target);
 
         return $target;
+    }
+
+    private function packRow(array $overrides): array
+    {
+        $headers = array_merge($this->headers(), [
+            'Art3', 'Fas3', 'Price3', 'Dis3', 'Art4', 'Fas4', 'Price4', 'Dis4',
+        ]);
+        $row = array_merge($this->sampleRow(), array_fill(0, 8, null));
+
+        foreach ($overrides as $header => $value) {
+            $index = array_search($header, $headers, true);
+            $this->assertNotFalse($index, $header);
+            $row[$index] = $value;
+        }
+
+        return [$headers, $row];
     }
 
     private function headers(): array
