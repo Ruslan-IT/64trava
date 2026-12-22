@@ -10920,3 +10920,45 @@ height: 48px;
         font-size: 14px;
     }
 }
+
+.cart-fly-image {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 10050;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    object-fit: cover;
+    pointer-events: none;
+    will-change: transform, opacity;
+}
+
+.header-icon.cart-button.is-cart-bump {
+    animation: cart-bump 0.38s ease;
+}
+
+@keyframes cart-bump {
+    0% {
+        transform: translateY(0) scale(1);
+    }
+
+    40% {
+        transform: translateY(-4px) scale(1.12);
+    }
+
+    100% {
+        transform: translateY(0) scale(1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cart-fly-image {
+        display: none;
+    }
+
+    .header-icon.cart-button.is-cart-bump {
+        animation: none;
+    }
+}
