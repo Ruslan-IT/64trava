@@ -1397,6 +1397,83 @@
         applyOpenFilters();
         restoreCatalogProductView();
     }
+
+    if (!window.__catalogPaginationScroll) {
+        window.__catalogPaginationScroll = true;
+
+        const paginationMethods = new Set(['previousPage', 'nextPage', 'gotoPage']);
+
+        const currentCatalogPage = () => {
+            const active = document.querySelector('nav.products-pagination .pagination-button--page.active');
+
+            if (active) {
+                const page = Number.parseInt(active.textContent, 10);
+
+                if (Number.isFinite(page)) {
+                    return page;
+                }
+            }
+
+            const status = document.querySelector('nav.products-pagination .products-pagination__status');
+
+            if (!status) {
+                return null;
+            }
+
+            const page = Number.parseInt(status.textContent, 10);
+
+            return Number.isFinite(page) ? page : null;
+        };
+
+        const scrollCatalogToStart = () => {
+            const target = document.querySelector('.catalog-controls')
+                || document.querySelector('.products-grid-catalog')
+                || document.querySelector('.catalog-layout');
+
+            if (!target) {
+                return;
+            }
+
+            const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+            target.scrollIntoView({
+                behavior: reduceMotion ? 'auto' : 'smooth',
+                block: 'start',
+            });
+        };
+
+        const bindCatalogPaginationScroll = () => {
+            Livewire.hook('commit', ({ component, commit, succeed }) => {
+                if (!component || component.name !== 'catalog-filter') {
+                    return;
+                }
+
+                const calls = Array.isArray(commit?.calls) ? commit.calls : [];
+
+                if (!calls.some((call) => paginationMethods.has(call.method))) {
+                    return;
+                }
+
+                const pageBefore = currentCatalogPage();
+
+                succeed(() => {
+                    const pageAfter = currentCatalogPage();
+
+                    if (pageBefore === null || pageAfter === null || pageBefore === pageAfter) {
+                        return;
+                    }
+
+                    scrollCatalogToStart();
+                });
+            });
+        };
+
+        if (window.Livewire) {
+            bindCatalogPaginationScroll();
+        } else {
+            document.addEventListener('livewire:init', bindCatalogPaginationScroll, { once: true });
+        }
+    }
 </script>
 @endscript
 
