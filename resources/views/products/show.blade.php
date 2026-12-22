@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/ui@6.1/dist/fancybox/fancybox.css">
 
 
-    <main @if ($product->slug === 'lsd-autofem-autoflower-dutch-bulk') class="product-page-lsd" @endif>
+    <main>
 
 
         <div class="container">
