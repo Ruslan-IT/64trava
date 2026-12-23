@@ -11022,7 +11022,8 @@ height: 48px;
         display: none;
     }
 
-    .header-icon.cart-button.is-cart-bump {
+    .header-icon.cart-button.is-cart-bump,
+    .floating-cart-button.is-cart-bump {
         animation: none;
     }
 }
@@ -11049,6 +11050,24 @@ height: 48px;
 
 .floating-cart-button[hidden] {
     display: none;
+}
+
+.floating-cart-button.is-cart-bump {
+    animation: floating-cart-bump 0.38s ease;
+}
+
+@keyframes floating-cart-bump {
+    0% {
+        transform: translateY(-50%) scale(1);
+    }
+
+    40% {
+        transform: translateY(-50%) scale(1.12);
+    }
+
+    100% {
+        transform: translateY(-50%) scale(1);
+    }
 }
 
 .floating-cart-button__count {

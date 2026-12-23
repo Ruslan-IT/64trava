@@ -14,7 +14,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ asset('css/style-14.css') }}?v=44">
+    <link rel="stylesheet" href="{{ asset('css/style-14.css') }}?v=45">
 
 
 
@@ -438,9 +438,52 @@
             return !!(packButton && packButton.textContent.indexOf('Добавлено') !== -1);
         };
 
-        const bumpCart = () => {
-            const cart = document.getElementById('cartButton');
+        const readCartCount = () => {
+            const countNode = document.querySelector('#cartButton .cart-count');
+            const count = Number.parseInt((countNode && countNode.textContent) || '0', 10);
 
+            return Number.isFinite(count) ? count : 0;
+        };
+
+        const isVisibleTarget = (element) => {
+            if (!element || element.hidden) {
+                return false;
+            }
+
+            const style = window.getComputedStyle(element);
+
+            if (style.display === 'none' || style.visibility === 'hidden') {
+                return false;
+            }
+
+            const rect = element.getBoundingClientRect();
+
+            return rect.width >= 2 && rect.height >= 2;
+        };
+
+        const waitForFlyTarget = (targetId) => new Promise((resolve) => {
+            const startedAt = performance.now();
+
+            const tick = () => {
+                const element = document.getElementById(targetId);
+
+                if (isVisibleTarget(element)) {
+                    resolve(element);
+                    return;
+                }
+
+                if (performance.now() - startedAt > 2000) {
+                    resolve(null);
+                    return;
+                }
+
+                requestAnimationFrame(tick);
+            };
+
+            tick();
+        });
+
+        const bumpCart = (cart) => {
             if (!cart || prefersReducedMotion()) {
                 return;
             }
@@ -459,12 +502,13 @@
 
         const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
-        const flyToCart = (shot) => {
+        const flyToCart = async (shot, countBefore) => {
             if (!shot || prefersReducedMotion()) {
                 return;
             }
 
-            const cart = document.getElementById('cartButton');
+            const targetId = countBefore > 0 ? 'floatingCartButton' : 'cartButton';
+            const cart = await waitForFlyTarget(targetId);
 
             if (!cart) {
                 return;
@@ -514,9 +558,9 @@
             };
 
             const step = (now) => {
-                const cartNow = document.getElementById('cartButton');
+                const cartNow = document.getElementById(targetId);
 
-                if (!cartNow) {
+                if (!isVisibleTarget(cartNow)) {
                     cleanup();
                     return;
                 }
@@ -546,7 +590,7 @@
                 }
 
                 cleanup();
-                bumpCart();
+                bumpCart(cartNow);
             };
 
             flight.frame = requestAnimationFrame(step);
@@ -583,7 +627,10 @@
 
             const componentId = root.getAttribute('wire:id');
             const queue = pendingAdds.get(componentId) || [];
-            queue.push(captureProductImage(button));
+            queue.push({
+                shot: captureProductImage(button),
+                countBefore: readCartCount(),
+            });
             pendingAdds.set(componentId, queue);
         }, true);
 
@@ -600,13 +647,13 @@
                 }
 
                 succeed(() => {
-                    const shot = takePending(component.id);
+                    const pending = takePending(component.id);
 
-                    if (!shot || !addedSuccessfully(component.el)) {
+                    if (!pending || !pending.shot || !addedSuccessfully(component.el)) {
                         return;
                     }
 
-                    flyToCart(shot);
+                    flyToCart(pending.shot, pending.countBefore);
                 });
 
                 fail(() => {
