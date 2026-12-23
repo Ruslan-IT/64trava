@@ -14,7 +14,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ asset('css/style-14.css') }}?v=40">
+    <link rel="stylesheet" href="{{ asset('css/style-14.css') }}?v=42">
 
 
 
@@ -35,6 +35,22 @@
 </main>
 
 @include('components.footer')
+
+<button
+    type="button"
+    id="floatingCartButton"
+    class="floating-cart-button"
+    aria-label="Корзина"
+    hidden
+>
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M6 6H21L19 14H8L6 6Z" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M6 6L5 3H2" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M9 20C9.55228 20 10 19.5523 10 19C10 18.4477 9.55228 18 9 18C8.44772 18 8 18.4477 8 19C8 19.5523 8.44772 20 9 20Z" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M18 20C18.5523 20 19 19.5523 19 19C19 18.4477 18.5523 18 18 18C17.4477 18 17 18.4477 17 19C17 19.5523 17.4477 20 18 20Z" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span class="floating-cart-button__count">0</span>
+</button>
 
 
 <script>
@@ -275,6 +291,83 @@
 
 
 
+
+<script>
+    (function () {
+        if (window.__floatingCartButton) {
+            return;
+        }
+
+        window.__floatingCartButton = true;
+
+        const readCartCount = () => {
+            const countNode = document.querySelector('#cartButton .cart-count');
+            const count = Number.parseInt((countNode && countNode.textContent) || '0', 10);
+
+            return Number.isFinite(count) ? count : 0;
+        };
+
+        const syncFloatingCart = () => {
+            const button = document.getElementById('floatingCartButton');
+
+            if (!button) {
+                return;
+            }
+
+            const count = readCartCount();
+            const badge = button.querySelector('.floating-cart-button__count');
+
+            if (badge && badge.textContent !== String(count)) {
+                badge.textContent = String(count);
+            }
+
+            const shouldHide = count < 1;
+
+            if (button.hidden !== shouldHide) {
+                button.hidden = shouldHide;
+            }
+
+            const label = count > 0 ? 'Корзина, товаров: ' + count : 'Корзина';
+
+            if (button.getAttribute('aria-label') !== label) {
+                button.setAttribute('aria-label', label);
+            }
+        };
+
+        const bindFloatingCart = () => {
+            const button = document.getElementById('floatingCartButton');
+
+            if (!button || button.dataset.bound === '1') {
+                syncFloatingCart();
+                return;
+            }
+
+            button.dataset.bound = '1';
+            button.addEventListener('click', () => {
+                const cartButton = document.getElementById('cartButton');
+
+                if (cartButton) {
+                    cartButton.click();
+                }
+            });
+
+            const observer = new MutationObserver(syncFloatingCart);
+            observer.observe(document.body, {
+                childList: true,
+                subtree: true,
+                characterData: true,
+            });
+
+            syncFloatingCart();
+        };
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bindFloatingCart);
+        } else {
+            bindFloatingCart();
+        }
+    })();
+</script>
 
 @livewireScripts
 
