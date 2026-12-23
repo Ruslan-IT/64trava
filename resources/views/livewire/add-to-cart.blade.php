@@ -319,6 +319,27 @@
                 ->firstWhere('id', $selectedVariantId);
         @endphp
 
+        <div class="products-pagination">
+
+            @foreach($product->variants as $variant)
+
+                <a
+                    href="#"
+                    wire:click.prevent="selectVariant({{ $variant->id }})"
+                    class="pagination-button
+                        {{ $selectedVariantId === $variant->id ? 'active' : '' }}"
+                    data-price="{{ $variant->price }}"
+                    data-old-price="{{ $variant->old_price ?? '' }}"
+                    data-stock="{{ $variant->stock }}"
+                >
+                    {{ $variant->package_size }}
+                </a>
+
+            @endforeach
+
+        </div>
+
+
         <div class="product-price">
 
             {{--
@@ -341,27 +362,6 @@
                     {{ number_format($displayPrice, 0, '.', '') }} р
                 @endif
             </span>
-
-        </div>
-
-
-        <div class="products-pagination">
-
-            @foreach($product->variants as $variant)
-
-                <a
-                    href="#"
-                    wire:click.prevent="selectVariant({{ $variant->id }})"
-                    class="pagination-button
-                        {{ $selectedVariantId === $variant->id ? 'active' : '' }}"
-                    data-price="{{ $variant->price }}"
-                    data-old-price="{{ $variant->old_price ?? '' }}"
-                    data-stock="{{ $variant->stock }}"
-                >
-                    {{ $variant->package_size }}
-                </a>
-
-            @endforeach
 
         </div>
 
