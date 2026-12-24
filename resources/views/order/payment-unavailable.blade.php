@@ -1,6 +1,7 @@
 @extends('layouts.app')
 
 @section('title', 'Оплата временно недоступна | '.config('app.name'))
+@section('robots', 'noindex, nofollow')
 
 @section('content')
     <div class="container">

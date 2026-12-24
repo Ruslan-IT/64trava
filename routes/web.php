@@ -25,6 +25,34 @@ use App\Http\Controllers\HomeController;
 
 Route::get('/', [HomeController::class, 'index'])->name('home');
 
+Route::get('/sitemap.xml', \App\Http\Controllers\SitemapController::class)->name('sitemap');
+
+Route::get('/robots.txt', function () {
+    $lines = [
+        'User-agent: *',
+        'Disallow: /cart',
+        'Disallow: /checkout',
+        'Disallow: /order',
+        'Disallow: /admin',
+        'Disallow: /livewire',
+        'Disallow: /telegram',
+        'Disallow: /cart-2',
+        'Disallow: /test-cart',
+        'Disallow: /bonus-test',
+        'Disallow: /clear-cart',
+        'Disallow: /clear-cart-choice',
+        'Disallow: /telegram-test',
+        'Disallow: /debug-cart-session',
+        'Disallow: /text',
+        'Allow: /storage',
+        'Sitemap: '.url('/sitemap.xml'),
+    ];
+
+    return response(implode("\n", $lines)."\n", 200, [
+        'Content-Type' => 'text/plain; charset=UTF-8',
+    ]);
+})->name('robots');
+
 
 Route::get('/news', [NewsController::class, 'index'])->name('news.index');
 
@@ -180,9 +208,9 @@ Route::get('/clear-cart', function () {
 
 Route::post('/telegram/webhook', TelegramWebhookController::class)->name('telegram.webhook');
 
-Route::get('/telegram-test', function () {
+Route::get('/telegram-test', function (\App\Services\TelegramSettingsService $telegramSettings) {
     $token = config('services.telegram.bot_token');
-    $chatId = config('services.telegram.manager_chat_id');
+    $chatId = $telegramSettings->managerChatId();
 
     $response = Http::timeout(10)->post(
         'https://api.telegram.org/bot' . $token . '/sendMessage',

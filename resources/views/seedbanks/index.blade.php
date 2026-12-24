@@ -1,14 +1,9 @@
 @extends('layouts.app')
 
 @section('title', 'Сидбанки | '.config('app.name'))
-
-@section('seo')
-
-    <meta name="description" content="Сидбанки">
-    <meta name="keywords" content="Сидбанки, новинки, информация, {{ config('app.name') }}">
-    {{--<link rel="canonical" href="{{ url('/news') }}">
---}}
-@endsection
+@section('meta_description', 'Сидбанки и производители семян в каталоге '.config('app.name').'.')
+@section('meta_keywords', 'сидбанки, бренды, '.config('app.name'))
+@section('canonical', route('seedbanks.index'))
 
 {{--@push('schema')
 

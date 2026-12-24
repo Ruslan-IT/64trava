@@ -1,53 +1,49 @@
 @extends('layouts.app')
 
 @section('title', $seoTitle ?? ('Все семена | '.config('app.name')))
-
-@section('seo')
-
-    @if(filled($seoDescription ?? null))
-        <meta name="description" content="{{ $seoDescription }}">
-    @endif
-    @if(filled($seoKeywords ?? null))
-        <meta name="keywords" content="{{ $seoKeywords }}">
-    @endif
-    <link rel="canonical" href="{{ $canonicalUrl ?? url('/news') }}">
-    @if(! empty($brand) || ! empty($brandSubcategory))
-        <meta name="robots" content="index, follow">
-    @endif
-
-@endsection
+@section('meta_description', $seoDescription ?? '')
+@section('meta_keywords', $seoKeywords ?? '')
+@section('canonical', $canonicalUrl ?? route('catalog.index'))
+@section('og_type', 'website')
+@section('og_image_alt', $seoTitle ?? ('Все семена | '.config('app.name')))
 
 @push('schema')
-
     @php
-        /*$schema = [
+        $crumbs = [
+            ['name' => 'Главная', 'url' => route('home')],
+        ];
+
+        if (! empty($brandSubcategory) && ! empty($brand)) {
+            $crumbs[] = ['name' => 'Все семена', 'url' => route('catalog.index')];
+            $crumbs[] = ['name' => $brand->name, 'url' => route('catalog.brand', $brand)];
+            $crumbs[] = ['name' => $brandSubcategory->heading(), 'url' => $canonicalUrl];
+        } elseif (! empty($brand)) {
+            $crumbs[] = ['name' => 'Все семена', 'url' => route('catalog.index')];
+            $crumbs[] = ['name' => $brand->name, 'url' => $canonicalUrl];
+        } elseif (! empty($currentCategory)) {
+            $crumbs[] = ['name' => 'Все семена', 'url' => route('catalog.index')];
+            $crumbs[] = ['name' => $currentCategory->name, 'url' => $canonicalUrl];
+        } elseif (! empty($tag)) {
+            $crumbs[] = ['name' => 'Все семена', 'url' => route('catalog.index')];
+            $crumbs[] = ['name' => $tag->name, 'url' => $canonicalUrl];
+        } else {
+            $crumbs[] = ['name' => 'Все семена', 'url' => $canonicalUrl ?? route('catalog.index')];
+        }
+
+        $breadcrumbSchema = [
             '@context' => 'https://schema.org',
-            '@type' => 'CollectionPage',
-            'name' => 'Новости | '.config('app.name'),
-            'description' => 'Новости, новинки и полезная информация от '.config('app.name').'.',
-            'url' => url('/news'),
-            'publisher' => [
-                '@type' => 'Organization',
-                'name' => config('app.name'),
-            ],
-            'mainEntity' => [
-                '@type' => 'ItemList',
-                'itemListElement' => $news->values()->map(function ($new, $index) {
-                    return [
-                        '@type' => 'ListItem',
-                        'position' => $index + 1,
-                        'url' => route('news.show', $new),
-                        'name' => $new->title,
-                    ];
-                })->values()->toArray(),
-            ],
-        ];*/
+            '@type' => 'BreadcrumbList',
+            'itemListElement' => collect($crumbs)->values()->map(function (array $crumb, int $index) {
+                return [
+                    '@type' => 'ListItem',
+                    'position' => $index + 1,
+                    'name' => $crumb['name'],
+                    'item' => $crumb['url'],
+                ];
+            })->all(),
+        ];
     @endphp
-
-    {{--  <script type="application/ld+json">
-          {!! json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) !!}
-      </script>--}}
-
+    @include('components.json-ld', ['schema' => $breadcrumbSchema])
 @endpush
 
 @section('content')

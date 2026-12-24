@@ -17,11 +17,13 @@ class OrderPaymentActionService
 
     private  OrderExcelService  $orderService;
     private TelegramService $telegramService;
+    private PromoCodeService $promoCodeService;
 
-    public function __construct(OrderExcelService $orderService, TelegramService $telegramService)
+    public function __construct(OrderExcelService $orderService, TelegramService $telegramService, PromoCodeService $promoCodeService)
     {
         $this->orderService = $orderService;
         $this->telegramService = $telegramService;
+        $this->promoCodeService = $promoCodeService;
 
     }
 
@@ -37,6 +39,7 @@ class OrderPaymentActionService
 
             abort_unless($payment->canBeConfirmed(), 403); //проверяет актуальный статус.
             $payment->markPaid($admin); //изменяет статус.
+            $this->promoCodeService->activateForPaidOrder($payment->order_number);
 
         });
 

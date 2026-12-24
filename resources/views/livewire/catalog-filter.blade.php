@@ -1160,6 +1160,19 @@
             canonical.setAttribute('href', payload.canonical);
         }
 
+        const syncMeta = (selector, value) => {
+            const element = document.querySelector(selector);
+            if (element && value) {
+                element.setAttribute('content', value);
+            }
+        };
+
+        syncMeta('meta[property="og:title"]', payload.title);
+        syncMeta('meta[property="og:description"]', payload.description);
+        syncMeta('meta[property="og:url"]', payload.canonical);
+        syncMeta('meta[name="twitter:title"]', payload.title);
+        syncMeta('meta[name="twitter:description"]', payload.description);
+
         if (payload.url) {
             const state = {
                 catalogAjax: true,

@@ -1,14 +1,22 @@
 @extends('layouts.app')
 
-@section('title', 'Сидбанки | '.config('app.name'))
-
-@section('seo')
-
-    <meta name="description" content="Сидбанки">
-    <meta name="keywords" content="Сидбанки, новинки, информация, {{ config('app.name') }}">
-    {{--<link rel="canonical" href="{{ url('/news') }}">
---}}
-@endsection
+@php
+    $deliveryTitle = trim((string) ($page->seo_title ?: ($page->title ?: 'Доставка и оплата')));
+    if (! str_contains($deliveryTitle, (string) config('app.name'))) {
+        $deliveryTitle .= ' | '.config('app.name');
+    }
+    $deliveryDescription = trim((string) $page->seo_description);
+    if ($deliveryDescription === '') {
+        $deliveryDescription = \App\Support\Seo::plainText($page->intro ?: $page->title);
+    }
+    if ($deliveryDescription === '') {
+        $deliveryDescription = 'Условия доставки и оплаты в магазине '.config('app.name').'.';
+    }
+@endphp
+@section('title', $deliveryTitle)
+@section('meta_description', $deliveryDescription)
+@section('meta_keywords', $page->seo_keywords ?? '')
+@section('canonical', route('delivery.index'))
 
 
 

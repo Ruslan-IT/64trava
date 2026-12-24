@@ -18,7 +18,10 @@ class ProductsController
 
     public function show($slug){
 
-        $product = Product::visibleInCatalog()->where('slug', $slug)->firstOrFail();
+        $product = Product::visibleInCatalog()
+            ->with(['brand', 'variants', 'categories'])
+            ->where('slug', $slug)
+            ->firstOrFail();
         $categories = Category::orderBy('name')->get();
 
         return view('products.show', compact(

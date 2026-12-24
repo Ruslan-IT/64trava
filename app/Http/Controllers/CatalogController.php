@@ -258,13 +258,16 @@ class CatalogController
         $data['brandSubcategory'] = $brandSubcategory;
         $siteName = (string) config('app.name');
         $data['seoTitle'] = 'Все семена | '.$siteName;
-        $data['seoDescription'] = 'Каталог '.$siteName.'.';
+        $data['seoDescription'] = \App\Support\Seo::catalogDescription(null, 'Все семена');
         $data['seoKeywords'] = 'Каталог, новинки, информация, '.$siteName;
-        $data['canonicalUrl'] = url('/news');
+        $data['canonicalUrl'] = route('catalog.index');
 
         if ($brandSubcategory) {
             $data['seoTitle'] = ($brandSubcategory->seo_title ?: $brandSubcategory->heading()).' | '.$siteName;
-            $data['seoDescription'] = $brandSubcategory->seo_description;
+            $data['seoDescription'] = \App\Support\Seo::catalogDescription(
+                $brandSubcategory->seo_description,
+                $brandSubcategory->heading()
+            );
             $data['seoKeywords'] = $brandSubcategory->seo_keywords;
             $data['canonicalUrl'] = route('catalog.brand.subcategory', [
                 'brand' => $brand,
@@ -272,15 +275,25 @@ class CatalogController
             ]);
         } elseif ($currentCategory) {
             $data['seoTitle'] = ($currentCategory->seo_title ?: $currentCategory->name).' | '.$siteName;
-            $data['seoDescription'] = $currentCategory->seo_description ?: $data['seoDescription'];
+            $data['seoDescription'] = \App\Support\Seo::catalogDescription(
+                $currentCategory->seo_description,
+                $currentCategory->name
+            );
             $data['seoKeywords'] = $currentCategory->seo_keywords ?: $data['seoKeywords'];
             $data['canonicalUrl'] = route('catalog.category', $currentCategory->slug);
         } elseif ($brand) {
             $data['seoTitle'] = ($brand->seo_title ?: $brand->name).' | '.$siteName;
-            $data['seoDescription'] = $brand->seo_description ?: $data['seoDescription'];
+            $data['seoDescription'] = \App\Support\Seo::catalogDescription(
+                $brand->seo_description,
+                $brand->name
+            );
             $data['seoKeywords'] = $brand->seo_keywords ?: $data['seoKeywords'];
             $data['canonicalUrl'] = route('catalog.brand', $brand);
-        } elseif (! $tag) {
+        } elseif ($tag) {
+            $data['seoTitle'] = $tag->name.' | '.$siteName;
+            $data['seoDescription'] = \App\Support\Seo::catalogDescription(null, $tag->name);
+            $data['canonicalUrl'] = route('catalog.tag', $tag->slug);
+        } else {
             $data['seoTitle'] = 'Все семена | '.$siteName;
             $data['canonicalUrl'] = route('catalog.index');
         }

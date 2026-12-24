@@ -77,7 +77,42 @@ class PromoCodeService
             'code' => $code,
             'amount' => $amount,
             'status' => 'active',
+            'activated_at' => null,
         ]);
+    }
+
+    public function attachToOrder(array $sessionPromo, string $orderNumber): void
+    {
+        $promoId = (int) ($sessionPromo['id'] ?? 0);
+        $code = trim((string) ($sessionPromo['code'] ?? ''));
+
+        if ($promoId <= 0 || $code === '' || $orderNumber === '') {
+            return;
+        }
+
+        PromoCode::query()
+            ->whereKey($promoId)
+            ->where('code', $code)
+            ->whereNull('order_number')
+            ->whereNull('activated_at')
+            ->update([
+                'order_number' => $orderNumber,
+            ]);
+    }
+
+    public function activateForPaidOrder(string $orderNumber): void
+    {
+        if ($orderNumber === '') {
+            return;
+        }
+
+        PromoCode::query()
+            ->where('order_number', $orderNumber)
+            ->where('status', 'active')
+            ->whereNull('activated_at')
+            ->update([
+                'activated_at' => now(),
+            ]);
     }
 
 

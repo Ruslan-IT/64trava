@@ -61,7 +61,7 @@ class CategorySeoTest extends TestCase
         $this->get(route('catalog.category', $category->slug))
             ->assertOk()
             ->assertSee('<title>Fallback Category | '.config('app.name').'</title>', false)
-            ->assertSee('<meta name="description" content="Каталог '.config('app.name').'.">', false)
+            ->assertSee('<meta name="description" content="Fallback Category — каталог семян в магазине '.config('app.name').'.">', false)
             ->assertSee('<meta name="keywords" content="Каталог, новинки, информация, '.config('app.name').'">', false);
     }
 

@@ -1,14 +1,10 @@
 @extends('layouts.app')
 
 @section('title', 'Новости | '.config('app.name'))
-
-@section('seo')
-
-    <meta name="description" content="Новости, новинки и полезная информация от {{ config('app.name') }}.">
-    <meta name="keywords" content="новости, новинки, информация, {{ config('app.name') }}">
-    <link rel="canonical" href="{{ url('/news') }}">
-
-@endsection
+@section('meta_description', 'Новости, новинки и полезная информация от '.config('app.name').'.')
+@section('meta_keywords', 'новости, новинки, информация, '.config('app.name'))
+@section('canonical', route('news.index'))
+@section('og_type', 'website')
 
 @push('schema')
 

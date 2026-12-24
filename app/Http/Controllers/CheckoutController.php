@@ -142,6 +142,13 @@ class CheckoutController extends Controller
             ], 422);
         }
 
+        if (! $promoCode->isActivated()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Промокод станет доступен после подтверждения оплаты заказа.',
+            ], 422);
+        }
+
         if ($promoCode->expires_at && $promoCode->expires_at->isPast()) {
             $promoCode->update([
                 'status' => 'expired',
@@ -176,6 +183,7 @@ class CheckoutController extends Controller
         OrderCreatedMailService $orderCreatedMailService,
         PackageWeightCalculator $packageWeightCalculator,
         PochtaTariffService $pochtaTariffService,
+        \App\Services\PromoCodeService $promoCodeService,
     ) {
         /*
         |--------------------------------------------------------------------------
@@ -315,6 +323,14 @@ class CheckoutController extends Controller
                         ->withInput()
                         ->withErrors([
                             'promo_code' => 'Промокод недействителен или уже использован.',
+                        ]);
+                }
+
+                if (! $promoCode->isActivated()) {
+                    return back()
+                        ->withInput()
+                        ->withErrors([
+                            'promo_code' => 'Промокод станет доступен после подтверждения оплаты заказа.',
                         ]);
                 }
 
@@ -480,6 +496,12 @@ class CheckoutController extends Controller
         */
 
         $orderExcelService->save($orderData);
+
+        $sessionPromo = session('promo_code');
+
+        if (is_array($sessionPromo)) {
+            $promoCodeService->attachToOrder($sessionPromo, $orderNumber);
+        }
 
         $paymentAccessToken = null;
         $flowPayHostedUrl = null;

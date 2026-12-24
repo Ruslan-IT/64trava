@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\OrderPayment;
 use App\Services\FlowPayClient;
 use App\Services\FlowPaySettingsService;
+use App\Services\PromoCodeService;
 use App\Support\OrderPaymentStatus;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -91,6 +92,8 @@ class FlowPayWebhookController extends Controller
     private function handlePaid(OrderPayment $payment, FlowPayClient $flowPayClient, string $chargeId): void
     {
         if ($payment->status === OrderPaymentStatus::PAID) {
+            app(PromoCodeService::class)->activateForPaidOrder($payment->order_number);
+
             return;
         }
 
@@ -125,6 +128,8 @@ class FlowPayWebhookController extends Controller
         }
 
         $payment->markPaid();
+
+        app(PromoCodeService::class)->activateForPaidOrder($payment->order_number);
     }
 
     private function signatureIsValid(string $rawBody, string $signature, string $secret): bool

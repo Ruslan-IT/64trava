@@ -6,6 +6,11 @@ use Illuminate\Support\Facades\Http;
 
 class TelegramService
 {
+    public function __construct(
+        private TelegramSettingsService $settings,
+    ) {
+    }
+
     /**
      * Отправить текстовое сообщение.
      */
@@ -13,7 +18,7 @@ class TelegramService
     {
 
         $data = [
-            'chat_id' => $chatId ?: config('services.telegram.manager_chat_id'),
+            'chat_id' => $chatId ?: $this->settings->managerChatId(),
             'text' => $message,
         ];
 
@@ -50,7 +55,7 @@ class TelegramService
 
 
         $data = [
-            'chat_id' => config('services.telegram.manager_chat_id'),
+            'chat_id' => $this->settings->managerChatId(),
             'caption' => $caption,
         ];
 
@@ -76,11 +81,8 @@ class TelegramService
             return false;
         }
 
-        $allowed = array_filter(array_map(
-            'trim',
-            explode(',', (string) config('services.telegram.import_user_ids'))
-        ));
-        $manager = trim((string) config('services.telegram.manager_chat_id'));
+        $allowed = $this->settings->importUserIds();
+        $manager = $this->settings->managerChatId();
 
         if ($manager !== '') {
             $allowed[] = $manager;
@@ -98,12 +100,7 @@ class TelegramService
             return false;
         }
 
-        $allowed = array_filter(array_map(
-            'trim',
-            explode(',', (string) config('services.telegram.import_user_ids'))
-        ));
-
-        return in_array($userId, $allowed, true);
+        return in_array($userId, $this->settings->importUserIds(), true);
     }
 
     public function downloadFile(string $fileId): ?string

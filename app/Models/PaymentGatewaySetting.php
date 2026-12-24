@@ -10,6 +10,8 @@ class PaymentGatewaySetting extends Model
 
     public const GATEWAY_MANUAL_CRYPTO = 'manual_crypto';
 
+    public const GATEWAY_TELEGRAM = 'telegram';
+
     protected $fillable = [
         'gateway',
         'api_key_encrypted',

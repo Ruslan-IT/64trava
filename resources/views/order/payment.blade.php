@@ -1,6 +1,7 @@
 @extends('layouts.app')
 
 @section('title', 'Оплата заказа '.$payment->order_number.' | '.config('app.name'))
+@section('robots', 'noindex, nofollow')
 
 @section('content')
 

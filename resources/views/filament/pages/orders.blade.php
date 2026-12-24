@@ -131,6 +131,72 @@
             color: var(--gray-500, #6b7280);
         }
 
+        .orders-toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .orders-toolbar .orders-title {
+            margin-bottom: 0;
+        }
+
+        .delete-all-orders-button {
+            border: 0;
+            border-radius: 8px;
+            background: #b91c1c;
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 700;
+            padding: 10px 16px;
+            cursor: pointer;
+        }
+
+        .delete-all-orders-panel {
+            margin-bottom: 20px;
+            padding: 16px;
+            border: 1px solid #fecaca;
+            border-radius: 12px;
+            background: #fef2f2;
+            color: #7f1d1d;
+        }
+
+        .delete-all-orders-panel p {
+            margin: 0 0 10px;
+        }
+
+        .delete-all-orders-panel input {
+            width: 100%;
+            max-width: 420px;
+            margin: 8px 0 12px;
+            padding: 8px 10px;
+            border: 1px solid #fca5a5;
+            border-radius: 8px;
+        }
+
+        .delete-all-orders-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .delete-all-orders-cancel {
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            background: #ffffff;
+            color: #111827;
+            font-weight: 600;
+            padding: 8px 12px;
+            cursor: pointer;
+        }
+
+        .delete-all-orders-error {
+            color: #b91c1c;
+            font-size: 13px;
+            margin-bottom: 8px;
+        }
+
         .dark .orders-title {
             color: #f9fafb;
         }
@@ -211,15 +277,73 @@
         .dark .empty-orders {
             color: var(--gray-400, #9ca3af);
         }
+
+        .dark .delete-all-orders-panel {
+            background: #450a0a;
+            border-color: #7f1d1d;
+            color: #fecaca;
+        }
+
+        .dark .delete-all-orders-panel input,
+        .dark .delete-all-orders-cancel {
+            background: #111827;
+            color: #f9fafb;
+            border-color: #7f1d1d;
+        }
     </style>
 
 
     <div class="orders-page">
 
-        <div class="orders-title">
-            Заказы
+        <div class="orders-toolbar">
+            <div class="orders-title">
+                Заказы
+            </div>
+
+            <button
+                type="button"
+                class="delete-all-orders-button"
+                wire:click="beginDeleteAllOrders"
+            >
+                Удалить все заказы
+            </button>
         </div>
 
+        @if($confirmingDeleteAll)
+            <div class="delete-all-orders-panel">
+                <p>Удаление заказов необратимо. Будут удалены заказы и связанные с ними платёжные данные.</p>
+                <p>Заказов к удалению: <strong>{{ $ordersToDelete }}</strong></p>
+                <p>Для подтверждения введите фразу <strong>УДАЛИТЬ ВСЕ ЗАКАЗЫ</strong>.</p>
+
+                <input
+                    type="text"
+                    wire:model="deleteConfirmation"
+                    autocomplete="off"
+                >
+
+                @error('deleteConfirmation')
+                    <div class="delete-all-orders-error">{{ $message }}</div>
+                @enderror
+
+                <div class="delete-all-orders-actions">
+                    <button
+                        type="button"
+                        class="delete-all-orders-button"
+                        wire:click="deleteAllOrders"
+                    >
+                        Подтвердить удаление
+                    </button>
+
+                    <button
+                        type="button"
+                        class="delete-all-orders-cancel"
+                        wire:click="cancelDeleteAllOrders"
+                    >
+                        Отмена
+                    </button>
+                </div>
+            </div>
+        @endif
 
         <div class="orders-table-wrapper">
 

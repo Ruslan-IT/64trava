@@ -10,9 +10,11 @@ class CheckoutSettingsCluster extends Cluster
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentList;
 
-    protected static ?string $navigationLabel = 'Настройки оформления заказа';
+    protected static string|\UnitEnum|null $navigationGroup = 'Настройки';
+
+    protected static ?string $navigationLabel = 'Оформление заказа';
 
     protected static ?string $clusterBreadcrumb = 'Оформление заказа';
 
-    protected static ?int $navigationSort = 40;
+    protected static ?int $navigationSort = 42;
 }

@@ -14,9 +14,14 @@ class OrderExcelService
 {
     private string $directory;
 
-    public function __construct()
+    public function __construct(?string $directory = null)
     {
-        $this->directory = storage_path('app/orders');
+        $this->directory = $directory ?: storage_path('app/orders');
+    }
+
+    public function directory(): string
+    {
+        return $this->directory;
     }
 
     public function save(array $order): string

@@ -1,13 +1,26 @@
 @extends('layouts.app')
 
-@section('title', $news->seo_title ?: $news->title)
-@section('seo')
-
-    <meta name="description" content="{{ $news->seo_description }}">
-    <meta name="keywords" content="{{ $news->seo_keywords }}">
-    <link rel="canonical" href="{{ url()->current() }}">
-
-@endsection
+@php
+    $newsTitle = trim((string) ($news->seo_title ?: $news->title));
+    if (! str_contains($newsTitle, (string) config('app.name'))) {
+        $newsTitle .= ' | '.config('app.name');
+    }
+    $newsDescription = trim((string) $news->seo_description);
+    if ($newsDescription === '') {
+        $newsDescription = \App\Support\Seo::plainText($news->excerpt ?: $news->content);
+    }
+    if ($newsDescription === '') {
+        $newsDescription = $news->title.' — новость магазина '.config('app.name').'.';
+    }
+    $newsCanonical = route('news.show', $news);
+@endphp
+@section('title', $newsTitle)
+@section('meta_description', $newsDescription)
+@section('meta_keywords', $news->seo_keywords ?? '')
+@section('canonical', $newsCanonical)
+@section('og_type', 'article')
+@section('og_image', $news->image ?: '')
+@section('og_image_alt', $news->title)
 @push('schema')
 
     @php
@@ -16,9 +29,9 @@
             '@type' => 'NewsArticle',
             'headline' => $news->title,
             'description' => $news->excerpt,
-            'image' => [
+            'image' => filled($news->image) ? [
                 asset('storage/' . $news->image),
-            ],
+            ] : [],
             'datePublished' => $news->published_at?->toIso8601String(),
             'dateModified' => $news->updated_at?->toIso8601String(),
             'author' => [
@@ -35,6 +48,19 @@
             ],
         ];
     @endphp
+
+    @php
+        $newsBreadcrumbs = [
+            '@context' => 'https://schema.org',
+            '@type' => 'BreadcrumbList',
+            'itemListElement' => [
+                ['@type' => 'ListItem', 'position' => 1, 'name' => 'Главная', 'item' => route('home')],
+                ['@type' => 'ListItem', 'position' => 2, 'name' => 'Новости', 'item' => route('news.index')],
+                ['@type' => 'ListItem', 'position' => 3, 'name' => $news->title, 'item' => $newsCanonical],
+            ],
+        ];
+    @endphp
+    @include('components.json-ld', ['schema' => $newsBreadcrumbs])
 
     <script type="application/ld+json">
         {!! json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) !!}

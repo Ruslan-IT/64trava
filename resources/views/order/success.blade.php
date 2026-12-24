@@ -1,14 +1,8 @@
 @extends('layouts.app')
 
-@section('title', 'Корзина-заказ завершен | '.config('app.name'))
-
-@section('seo')
-
-    <meta name="description" content="{{ config('app.name') }}.">
-    <meta name="keywords" content="{{ config('app.name') }}">
-    <link rel="canonical" href="{{ url('/news') }}">
-
-@endsection
+@section('title', 'Заказ оформлен | '.config('app.name'))
+@section('meta_description', 'Заказ оформлен в магазине '.config('app.name').'.')
+@section('robots', 'noindex, nofollow')
 
 @push('schema')
 

@@ -1,14 +1,8 @@
 @extends('layouts.app')
 
 @section('title', 'Оформление заказа | '.config('app.name'))
-
-@section('seo')
-
-    <meta name="description" content="">
-    <meta name="keywords" content="{{ config('app.name') }}">
-    <link rel="canonical" href="{{ url('/news') }}">
-
-@endsection
+@section('meta_description', 'Оформление заказа в магазине '.config('app.name').'.')
+@section('robots', 'noindex, nofollow')
 
 
 

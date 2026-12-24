@@ -1,10 +1,41 @@
 @extends('layouts.app')
 
-@section('title', 'Главная')
+@section('title', \App\Support\Seo::homeTitle())
+@section('meta_description', \App\Support\Seo::homeDescription())
+@section('canonical', route('home'))
+@section('og_type', 'website')
+@section('og_image_alt', \App\Support\Seo::homeTitle())
+
+@push('schema')
+    @php
+        $siteName = \App\Support\Seo::siteName();
+        $siteUrl = route('home');
+        $preview = \App\Support\Seo::previewImage(null, $siteName);
+        $store = [
+            '@context' => 'https://schema.org',
+            '@type' => 'Store',
+            'name' => $siteName,
+            'url' => $siteUrl,
+            'description' => \App\Support\Seo::homeDescription(),
+        ];
+        if ($preview['url'] !== '') {
+            $store['image'] = $preview['url'];
+        }
+        $website = [
+            '@context' => 'https://schema.org',
+            '@type' => 'WebSite',
+            'name' => $siteName,
+            'url' => $siteUrl,
+        ];
+    @endphp
+    @include('components.json-ld', ['schema' => $store])
+    @include('components.json-ld', ['schema' => $website])
+@endpush
 
 @section('content')
 
     <main>
+        <h1 style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;">{{ \App\Support\Seo::homeTitle() }}</h1>
 
         <section class="mobile-welcome">
 

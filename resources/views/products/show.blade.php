@@ -1,6 +1,92 @@
 @extends('layouts.app')
 
-@section('title', 'Главная')
+@php
+    $productSeoTitle = trim((string) ($product->seo_title ?: ('Семена '.$product->name)));
+    if (! str_contains($productSeoTitle, (string) config('app.name'))) {
+        $productSeoTitle .= ' | '.config('app.name');
+    }
+    $productSeoDescription = trim((string) $product->seo_description);
+    if ($productSeoDescription === '') {
+        $productSeoDescription = \App\Support\Seo::plainText($product->description ?: $product->full_description);
+    }
+    if ($productSeoDescription === '') {
+        $productSeoDescription = 'Семена '.$product->name.' в каталоге '.config('app.name').'.';
+    }
+    $productImagePath = $product->mainImagePath();
+    $productCanonical = route('product.show', $product->slug);
+    $priceSource = \App\Livewire\AddToCart::priceSource($product);
+    $offerPrices = $product->variants
+        ->pluck('price')
+        ->filter(fn ($price) => $price !== null)
+        ->map(fn ($price) => (float) $price)
+        ->unique()
+        ->values();
+    if ($offerPrices->isEmpty() && $product->price !== null) {
+        $offerPrices = collect([(float) $product->price]);
+    }
+    // The product page shows «В наличии» for listed packs and does not use the stock counter.
+    $inStock = $product->variants->isNotEmpty();
+    $productSchema = [
+        '@context' => 'https://schema.org',
+        '@type' => 'Product',
+        'name' => $product->name,
+        'url' => $productCanonical,
+        'description' => $productSeoDescription,
+    ];
+    $productImage = \App\Support\Seo::imageMeta($productImagePath, $product->name);
+    if ($productImage) {
+        $productSchema['image'] = $productImage['url'];
+    }
+    if (\App\Models\Product::hasPublicValue($product->brand?->name)) {
+        $productSchema['brand'] = [
+            '@type' => 'Brand',
+            'name' => $product->brand->name,
+        ];
+    }
+    if ($offerPrices->isNotEmpty()) {
+        if ($offerPrices->count() === 1) {
+            $productSchema['offers'] = [
+                '@type' => 'Offer',
+                'url' => $productCanonical,
+                'priceCurrency' => 'RUB',
+                'price' => number_format((float) ($priceSource->price ?? $offerPrices->first()), 2, '.', ''),
+                'availability' => $inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+            ];
+        } else {
+            $productSchema['offers'] = [
+                '@type' => 'AggregateOffer',
+                'url' => $productCanonical,
+                'priceCurrency' => 'RUB',
+                'lowPrice' => number_format((float) $offerPrices->min(), 2, '.', ''),
+                'highPrice' => number_format((float) $offerPrices->max(), 2, '.', ''),
+                'offerCount' => $product->variants->count(),
+                'availability' => $inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+            ];
+        }
+    }
+    $productBreadcrumbs = [
+        '@context' => 'https://schema.org',
+        '@type' => 'BreadcrumbList',
+        'itemListElement' => [
+            ['@type' => 'ListItem', 'position' => 1, 'name' => 'Главная', 'item' => route('home')],
+            ['@type' => 'ListItem', 'position' => 2, 'name' => 'Все семена', 'item' => route('catalog.index')],
+            ['@type' => 'ListItem', 'position' => 3, 'name' => $product->name, 'item' => $productCanonical],
+        ],
+    ];
+@endphp
+
+@section('title', $productSeoTitle)
+@section('meta_description', $productSeoDescription)
+@section('meta_keywords', $product->seo_keywords ?? '')
+@section('canonical', $productCanonical)
+@section('og_type', 'product')
+@section('og_image', $productImagePath ?? '')
+@section('og_image_alt', $product->name)
+
+@push('schema')
+    @include('components.json-ld', ['schema' => $productSchema])
+    @include('components.json-ld', ['schema' => $productBreadcrumbs])
+@endpush
 
 @section('content')
 

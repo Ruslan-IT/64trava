@@ -202,7 +202,7 @@ class CatalogFilter extends Component
 
         $siteName = (string) config('app.name');
         $seoTitle = 'Все семена | '.$siteName;
-        $seoDescription = 'Каталог '.$siteName.'.';
+        $seoDescription = \App\Support\Seo::catalogDescription(null, 'Все семена');
         $seoKeywords = 'Каталог, новинки, информация, '.$siteName;
         $url = route('catalog.index');
 
@@ -218,7 +218,7 @@ class CatalogFilter extends Component
             $this->catalogInfo = $category;
             $url = route('catalog.category', $category->slug);
             $seoTitle = ($category->seo_title ?: $category->name).' | '.$siteName;
-            $seoDescription = $category->seo_description ?: $seoDescription;
+            $seoDescription = \App\Support\Seo::catalogDescription($category->seo_description, $category->name);
             $seoKeywords = $category->seo_keywords ?: $seoKeywords;
         }
 
