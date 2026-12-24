@@ -31,6 +31,15 @@ class SeoBasicsTest extends TestCase
         return $app;
     }
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        \App\Models\PaymentGatewaySetting::query()
+            ->where('gateway', \App\Models\PaymentGatewaySetting::GATEWAY_HOME_SEO)
+            ->delete();
+    }
+
     public function test_home_page_has_unique_seo_tags_and_schema(): void
     {
         $html = $this->get(route('home'))->assertOk()->getContent();

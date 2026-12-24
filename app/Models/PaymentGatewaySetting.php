@@ -12,6 +12,8 @@ class PaymentGatewaySetting extends Model
 
     public const GATEWAY_TELEGRAM = 'telegram';
 
+    public const GATEWAY_HOME_SEO = 'home_seo';
+
     protected $fillable = [
         'gateway',
         'api_key_encrypted',

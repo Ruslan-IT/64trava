@@ -2,15 +2,19 @@
 
 @section('title', \App\Support\Seo::homeTitle())
 @section('meta_description', \App\Support\Seo::homeDescription())
+@section('meta_keywords', \App\Support\Seo::homeKeywords())
 @section('canonical', route('home'))
 @section('og_type', 'website')
-@section('og_image_alt', \App\Support\Seo::homeTitle())
+@section('og_title', \App\Support\Seo::homeOgTitle())
+@section('og_description', \App\Support\Seo::homeOgDescription())
+@section('og_image', \App\Support\Seo::homeOgImagePath() ?? '')
+@section('og_image_alt', \App\Support\Seo::homeOgImageAlt())
 
 @push('schema')
     @php
         $siteName = \App\Support\Seo::siteName();
         $siteUrl = route('home');
-        $preview = \App\Support\Seo::previewImage(null, $siteName);
+        $preview = \App\Support\Seo::previewImage(\App\Support\Seo::homeOgImagePath(), \App\Support\Seo::homeOgImageAlt());
         $store = [
             '@context' => 'https://schema.org',
             '@type' => 'Store',

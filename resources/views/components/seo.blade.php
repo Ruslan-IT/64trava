@@ -9,8 +9,10 @@
         $seoRobots = \App\Support\Seo::shouldNoindex() ? 'noindex, nofollow' : 'index, follow';
     }
     $seoType = trim($__env->yieldContent('og_type')) ?: 'website';
+    $ogTitle = trim($__env->yieldContent('og_title')) ?: $seoTitle;
+    $ogDescription = trim($__env->yieldContent('og_description')) ?: $seoDescription;
     $preferredImage = trim($__env->yieldContent('og_image'));
-    $imageAlt = trim($__env->yieldContent('og_image_alt')) ?: $seoTitle;
+    $imageAlt = trim($__env->yieldContent('og_image_alt')) ?: $ogTitle;
     $preview = \App\Support\Seo::previewImage($preferredImage !== '' ? $preferredImage : null, $imageAlt);
     $noindex = str_contains($seoRobots, 'noindex');
 @endphp
@@ -29,9 +31,9 @@
 <meta property="og:locale" content="ru_RU">
 <meta property="og:site_name" content="{{ \App\Support\Seo::siteName() }}">
 <meta property="og:type" content="{{ $seoType }}">
-<meta property="og:title" content="{{ $seoTitle }}">
-@if($seoDescription !== '')
-    <meta property="og:description" content="{{ $seoDescription }}">
+<meta property="og:title" content="{{ $ogTitle }}">
+@if($ogDescription !== '')
+    <meta property="og:description" content="{{ $ogDescription }}">
 @endif
 <meta property="og:url" content="{{ $seoCanonical }}">
 @if($preview['url'] !== '')
@@ -49,9 +51,9 @@
 @endif
 
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="{{ $seoTitle }}">
-@if($seoDescription !== '')
-    <meta name="twitter:description" content="{{ $seoDescription }}">
+<meta name="twitter:title" content="{{ $ogTitle }}">
+@if($ogDescription !== '')
+    <meta name="twitter:description" content="{{ $ogDescription }}">
 @endif
 @if($preview['url'] !== '')
     <meta name="twitter:image" content="{{ $preview['url'] }}">
